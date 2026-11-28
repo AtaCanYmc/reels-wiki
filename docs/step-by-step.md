@@ -32,7 +32,7 @@ flowchart TD
 2. Clone the repository and install dependencies in a virtual environment:
 
 ```bash
-git clone https://github.com/AtaCanYmc/reels-secretary.git
+git clone https://github.com/AtaCanYmc/reels-wiki.git
 cd reels-secretary
 python3 -m venv .venv
 source .venv/bin/activate

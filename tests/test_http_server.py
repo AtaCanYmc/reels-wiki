@@ -267,3 +267,21 @@ def test_http_server_queue_search_and_ingest_process(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_http_server_dashboard(tmp_path: Path) -> None:
+    server = make_http_server(Config(vault_path=tmp_path), port=0, token="secret-tok")
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
+            assert resp.status == 200
+            assert "text/html" in resp.headers.get("Content-Type", "")
+            html = resp.read().decode("utf-8")
+        for needle in ("/stats", "/queue", "/reprocess", "yt-dlp", "Whisper", "Vision"):
+            assert needle in html
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

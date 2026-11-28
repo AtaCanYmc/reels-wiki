@@ -63,7 +63,7 @@ Prerequisites: Python 3.10 or newer and `ffmpeg` on your `PATH`. `ffmpeg` is onl
 ### Step 1: Clone and install
 
 ```bash
-git clone https://github.com/AtaCanYmc/reels-secretary.git
+git clone https://github.com/AtaCanYmc/reels-wiki.git
 cd reels-secretary
 python3 -m venv .venv
 source .venv/bin/activate

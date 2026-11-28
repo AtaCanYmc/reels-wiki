@@ -107,6 +107,14 @@ def make_http_server(
             if route == "/health":
                 self._send_json(200, {"ok": True})
                 return
+            if route == "/":
+                body = _DASHBOARD_HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if route not in {"/stats", "/queue", "/search"}:
                 self._send_json(404, {"error": "Not found"})
                 return
@@ -227,3 +235,81 @@ def run_http_server(
         print("\nShutting down HTTP server.", flush=True)
     finally:
         server.server_close()
+
+
+_DASHBOARD_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>reels-wiki Dashboard</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #111; }
+  h1 { font-size: 20px; margin-bottom: 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  input, button { padding: 6px 10px; font-size: 14px; }
+  button { cursor: pointer; }
+  .stats { display: flex; gap: 16px; margin-bottom: 16px; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  .err { color: #b91c1c; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>reels-wiki Local Dashboard</h1>
+<div class="bar">
+  <input id="tok" type="password" placeholder="API token (if set)">
+  <button onclick="load()">Refresh</button>
+  <button onclick="processQueue()">Process Queue</button>
+  <span id="msg"></span>
+</div>
+<div class="stats" id="stats"></div>
+<table>
+  <thead><tr><th>Shortcode / URL</th><th>Status</th><th>Stage (yt-dlp / Whisper / Vision)</th><th>Error</th><th>Action</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const headers = () => {
+  const t = document.getElementById('tok').value.trim();
+  return t ? { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+};
+const stageOf = (it) => {
+  if (it.status === 'processed') return 'yt-dlp + Whisper + Vision (done)';
+  if (it.status === 'failed') return it.last_error ? 'Failed: ' + it.last_error.slice(0, 60) : 'Failed';
+  return 'Queued (yt-dlp -> Whisper -> Vision)';
+};
+async function load() {
+  const h = headers();
+  const [sRes, qRes] = await Promise.all([fetch('/stats', { headers: h }), fetch('/queue?limit=50', { headers: h })]);
+  if (!sRes.ok || !qRes.ok) { document.getElementById('msg').textContent = 'Auth required or server error'; return; }
+  const s = await sRes.json();
+  const q = await qRes.json();
+  document.getElementById('stats').textContent = `Pending: ${s.pending || 0} | Processed: ${s.processed || 0} | Failed: ${s.failed || 0}`;
+  const tb = document.getElementById('rows');
+  tb.innerHTML = '';
+  for (const it of q.items || []) {
+    if (it.status === 'processed') continue;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><a href="${it.url}" target="_blank" rel="noreferrer">${it.shortcode || it.url}</a></td>`
+      + `<td>${it.status}</td><td>${stageOf(it)}</td><td class="err">${it.last_error || ''}</td>`
+      + `<td><button onclick="reprocess('${it.url}')">Reprocess</button></td>`;
+    tb.appendChild(tr);
+  }
+}
+async function reprocess(url) {
+  document.getElementById('msg').textContent = 'Reprocessing...';
+  const r = await fetch('/reprocess', { method: 'POST', headers: headers(), body: JSON.stringify({ url }) });
+  document.getElementById('msg').textContent = r.ok ? 'Reprocessed' : 'Reprocess failed';
+  load();
+}
+async function processQueue() {
+  document.getElementById('msg').textContent = 'Processing...';
+  const r = await fetch('/process', { method: 'POST', headers: headers(), body: JSON.stringify({ limit: 10 }) });
+  document.getElementById('msg').textContent = r.ok ? 'Done' : 'Process failed';
+  load();
+}
+load();
+</script>
+</body>
+</html>
+"""
