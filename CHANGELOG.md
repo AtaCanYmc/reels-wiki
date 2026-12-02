@@ -2,6 +2,20 @@
 
 For frozen v1 schemas (`config.yaml`, `sources/reels/<shortcode>.json`, `inbox/reels-queue.jsonl`, `reels_wiki.__all__`), deprecation notices, and upgrade/rollback procedures, see [Migration & Backward-Compatibility Policy](docs/migration.md).
 
+## [0.1.6](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.5...v0.1.6) (2026-12-02)
+
+
+### Features
+
+* add dashboard endpoint and HTML for local server interface ([eb29a92](https://github.com/AtaCanYmc/reels-wiki/commit/eb29a92509c48001dd4b02026054f6d674ca203d))
+* add local dashboard, homebrew-tap dispatch, dependabot auto-merge, and doc fixes ([9b6868b](https://github.com/AtaCanYmc/reels-wiki/commit/9b6868bbc74b86a6af73c697d665b5bab476a45c))
+
+
+### Documentation
+
+* add AGENTS.md for project overview and command instructions ([47d3547](https://github.com/AtaCanYmc/reels-wiki/commit/47d35478340db38a4a0816e56ec76b6fa4b0037b))
+* add Chrome Web Store link to docs and website ([d7a73f6](https://github.com/AtaCanYmc/reels-wiki/commit/d7a73f6ad326c669387a55dfbbb7daabb6b8db6d))
+
 ## [0.1.5](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.4...v0.1.5) (2026-11-26)
 
 
