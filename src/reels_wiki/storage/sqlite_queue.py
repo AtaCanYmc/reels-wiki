@@ -1,0 +1,479 @@
+"""Transactional SQLite Queue Engine V2 with WAL, worker leases, dead-letter queue, and event history."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from ..core.models import QueueItem, QueueStatus, utcnow_iso
+from ..core.utils import atomic_write_text
+
+QUEUE_DB_REL = "sources/.reels_queue.sqlite"
+DEFAULT_MAX_ATTEMPTS = 5
+DEFAULT_LEASE_TTL_SECONDS = 300
+SCHEMA_VERSION = 1
+
+
+def _future_iso(seconds: int, now_iso: str | None = None) -> str:
+    base = datetime.fromisoformat(now_iso) if now_iso else datetime.now(timezone.utc).replace(microsecond=0)
+    return (base + timedelta(seconds=seconds)).replace(microsecond=0).isoformat()
+
+
+def _row_to_item(row: tuple[Any, ...]) -> QueueItem:
+    return QueueItem(
+        shortcode=row[0],
+        url=row[1],
+        source=row[2],
+        status=row[3],
+        enqueued_at=row[4],
+        updated_at=row[5],
+        note_path=row[6],
+        skip_reason=row[7],
+        error=row[8],
+        attempts=int(row[9] or 0),
+    )
+
+
+class SQLiteQueueStore:
+    """Durable SQLite-backed queue store for one vault (WAL + leases + dead-letter + event history)."""
+
+    def __init__(self, vault: Path | str):
+        self.vault = Path(vault).expanduser()
+        self.db_path = self.vault / QUEUE_DB_REL
+
+    def exists(self) -> bool:
+        return self.db_path.is_file()
+
+    def _connect(self) -> sqlite3.Connection:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.db_path, timeout=10.0, isolation_level=None)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        self._ensure_schema(conn)
+        return conn
+
+    def _ensure_schema(self, conn: sqlite3.Connection) -> None:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations ("
+            "version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        applied = {row[0] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()}
+        if SCHEMA_VERSION in applied:
+            return
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS jobs ("
+                "shortcode TEXT PRIMARY KEY, "
+                "url TEXT NOT NULL, "
+                "source TEXT NOT NULL, "
+                "status TEXT NOT NULL, "
+                "enqueued_at TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, "
+                "note_path TEXT, "
+                "skip_reason TEXT, "
+                "error TEXT, "
+                "attempts INTEGER NOT NULL DEFAULT 0, "
+                "max_attempts INTEGER NOT NULL DEFAULT 5, "
+                "lease_owner TEXT, "
+                "lease_expires_at TEXT, "
+                "seq INTEGER NOT NULL)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS job_events ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "shortcode TEXT NOT NULL, "
+                "event_type TEXT NOT NULL, "
+                "status TEXT NOT NULL, "
+                "detail TEXT, "
+                "created_at TEXT NOT NULL)"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_seq ON jobs(status, seq)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_job_events_shortcode ON job_events(shortcode, id)")
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (SCHEMA_VERSION, utcnow_iso()),
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+    def _next_seq(self, conn: sqlite3.Connection) -> int:
+        row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM jobs").fetchone()
+        return int(row[0]) + 1 if row else 1
+
+    def _record_event(
+        self,
+        conn: sqlite3.Connection,
+        shortcode: str,
+        event_type: str,
+        status: str,
+        detail: str | None = None,
+        created_at: str | None = None,
+    ) -> None:
+        conn.execute(
+            "INSERT INTO job_events (shortcode, event_type, status, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            (shortcode, event_type, status, detail, created_at or utcnow_iso()),
+        )
+
+    def migrate_from_jsonl(self, queue_path: Path) -> int:
+        """Losslessly import legacy ``inbox/reels-queue.jsonl`` snapshots into SQLite."""
+        if not queue_path.is_file():
+            return 0
+        items: dict[str, QueueItem] = {}
+        with open(queue_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = QueueItem.model_validate_json(line)
+                except ValueError:
+                    continue
+                prev = items.get(item.shortcode)
+                if prev is not None:
+                    item.enqueued_at = prev.enqueued_at
+                items[item.shortcode] = item
+        if not items:
+            return 0
+
+        migrated = 0
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                seq = self._next_seq(conn)
+                for item in items.values():
+                    exists = conn.execute("SELECT 1 FROM jobs WHERE shortcode = ?", (item.shortcode,)).fetchone()
+                    if exists is not None:
+                        continue
+                    conn.execute(
+                        "INSERT INTO jobs (shortcode, url, source, status, enqueued_at, updated_at, "
+                        "note_path, skip_reason, error, attempts, max_attempts, lease_owner, lease_expires_at, seq) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)",
+                        (
+                            item.shortcode,
+                            item.url,
+                            item.source,
+                            item.status,
+                            item.enqueued_at,
+                            item.updated_at,
+                            item.note_path,
+                            item.skip_reason,
+                            item.error,
+                            item.attempts,
+                            DEFAULT_MAX_ATTEMPTS,
+                            seq,
+                        ),
+                    )
+                    self._record_event(conn, item.shortcode, "migrated", item.status, "imported from reels-queue.jsonl")
+                    seq += 1
+                    migrated += 1
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return migrated
+
+    def upsert_job(
+        self,
+        item: QueueItem,
+        *,
+        event_type: str = "enqueued",
+        detail: str | None = None,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    ) -> QueueItem:
+        """Insert or update a job atomically and append an audit event."""
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = conn.execute(
+                    "SELECT enqueued_at, seq, max_attempts FROM jobs WHERE shortcode = ?",
+                    (item.shortcode,),
+                ).fetchone()
+                if existing is not None:
+                    enqueued_at = str(existing[0])
+                    seq = int(existing[1])
+                    eff_max = int(existing[2])
+                else:
+                    enqueued_at = item.enqueued_at
+                    seq = self._next_seq(conn)
+                    eff_max = max_attempts
+
+                stored = item.model_copy(update={"enqueued_at": enqueued_at})
+                conn.execute(
+                    "INSERT INTO jobs (shortcode, url, source, status, enqueued_at, updated_at, "
+                    "note_path, skip_reason, error, attempts, max_attempts, lease_owner, lease_expires_at, seq) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?) "
+                    "ON CONFLICT(shortcode) DO UPDATE SET url=excluded.url, source=excluded.source, "
+                    "status=excluded.status, updated_at=excluded.updated_at, note_path=excluded.note_path, "
+                    "skip_reason=excluded.skip_reason, error=excluded.error, attempts=excluded.attempts, "
+                    "lease_owner=NULL, lease_expires_at=NULL",
+                    (
+                        stored.shortcode,
+                        stored.url,
+                        stored.source,
+                        stored.status,
+                        stored.enqueued_at,
+                        stored.updated_at,
+                        stored.note_path,
+                        stored.skip_reason,
+                        stored.error,
+                        stored.attempts,
+                        eff_max,
+                        seq,
+                    ),
+                )
+                self._record_event(conn, stored.shortcode, event_type, stored.status, detail)
+                conn.execute("COMMIT")
+                return stored
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+    def update_status(
+        self,
+        shortcode: str,
+        status: QueueStatus,
+        *,
+        note_path: str | None = None,
+        skip_reason: str | None = None,
+        error: str | None = None,
+        count_attempt: bool = False,
+        dead_letter_on_exhaustion: bool = False,
+        worker_id: str | None = None,
+        lease_ttl_seconds: int | None = None,
+    ) -> QueueItem:
+        """Atomically transition job status with optional lease and dead-letter enforcement."""
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                    "note_path, skip_reason, error, attempts, max_attempts FROM jobs WHERE shortcode = ?",
+                    (shortcode,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"Unknown shortcode: {shortcode}")
+                current = _row_to_item(row[:10])
+                max_attempts = int(row[10] or DEFAULT_MAX_ATTEMPTS)
+                new_attempts = current.attempts + (1 if count_attempt else 0)
+                new_status: QueueStatus = status
+                event_type = "status_change"
+                if status == "failed" and dead_letter_on_exhaustion and new_attempts >= max_attempts:
+                    new_status = "dead_letter"
+                    event_type = "dead_letter"
+
+                now_iso = utcnow_iso()
+                lease_owner = worker_id if (new_status == "processing" and lease_ttl_seconds is not None) else None
+                lease_exp = (
+                    _future_iso(lease_ttl_seconds, now_iso)
+                    if (new_status == "processing" and lease_ttl_seconds is not None)
+                    else None
+                )
+                trimmed_error = (error or None) and error[:500]
+                eff_note_path = note_path if note_path is not None else current.note_path
+
+                conn.execute(
+                    "UPDATE jobs SET status=?, updated_at=?, note_path=?, skip_reason=?, error=?, "
+                    "attempts=?, lease_owner=?, lease_expires_at=? WHERE shortcode=?",
+                    (
+                        new_status,
+                        now_iso,
+                        eff_note_path,
+                        skip_reason,
+                        trimmed_error,
+                        new_attempts,
+                        lease_owner,
+                        lease_exp,
+                        shortcode,
+                    ),
+                )
+                self._record_event(conn, shortcode, event_type, new_status, trimmed_error or skip_reason, now_iso)
+                conn.execute("COMMIT")
+                return current.model_copy(
+                    update={
+                        "status": new_status,
+                        "updated_at": now_iso,
+                        "note_path": eff_note_path,
+                        "skip_reason": skip_reason,
+                        "error": trimmed_error,
+                        "attempts": new_attempts,
+                    }
+                )
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+    def acquire_lease(
+        self,
+        shortcode: str,
+        worker_id: str,
+        *,
+        ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
+        now_iso: str | None = None,
+    ) -> bool:
+        """Atomically claim a job with a time-bounded worker lease. Returns False if already leased."""
+        now = now_iso or utcnow_iso()
+        expires = _future_iso(ttl_seconds, now)
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT status, lease_owner, lease_expires_at, attempts FROM jobs WHERE shortcode = ?",
+                    (shortcode,),
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK")
+                    return False
+                cur_status, cur_owner, cur_exp, attempts = row
+                if cur_status == "processing" and cur_exp and str(cur_exp) > now and cur_owner != worker_id:
+                    conn.execute("ROLLBACK")
+                    return False
+                if cur_status not in ("pending", "failed", "processing"):
+                    conn.execute("ROLLBACK")
+                    return False
+                conn.execute(
+                    "UPDATE jobs SET status='processing', updated_at=?, attempts=?, lease_owner=?, lease_expires_at=? "
+                    "WHERE shortcode=?",
+                    (now, int(attempts or 0) + 1, worker_id, expires, shortcode),
+                )
+                self._record_event(conn, shortcode, "leased", "processing", f"worker={worker_id}", now)
+                conn.execute("COMMIT")
+                return True
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+    def reclaim_expired_leases(
+        self,
+        now_iso: str | None = None,
+        *,
+        dead_letter_exhausted: bool = True,
+    ) -> dict[str, Any]:
+        """Reset stale/expired ``processing`` jobs to ``pending`` or ``dead_letter``."""
+        if not self.exists():
+            return {"requeued": 0, "dead_lettered": 0, "items": []}
+        now = now_iso or utcnow_iso()
+        requeued = 0
+        dead_lettered = 0
+        recovered: list[QueueItem] = []
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = conn.execute(
+                    "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                    "note_path, skip_reason, error, attempts, max_attempts FROM jobs "
+                    "WHERE status = 'processing' AND (lease_expires_at IS NULL OR lease_expires_at <= ?) "
+                    "ORDER BY seq ASC",
+                    (now,),
+                ).fetchall()
+                for row in rows:
+                    item = _row_to_item(row[:10])
+                    max_attempts = int(row[10] or DEFAULT_MAX_ATTEMPTS)
+                    if dead_letter_exhausted and item.attempts >= max_attempts:
+                        new_status: QueueStatus = "dead_letter"
+                        event_type = "dead_letter"
+                        detail = f"exhausted {item.attempts}/{max_attempts} attempts"
+                        dead_lettered += 1
+                    else:
+                        new_status = "pending"
+                        event_type = "lease_expired"
+                        detail = "reclaimed stale processing lease"
+                        requeued += 1
+                    conn.execute(
+                        "UPDATE jobs SET status=?, updated_at=?, lease_owner=NULL, lease_expires_at=NULL "
+                        "WHERE shortcode=?",
+                        (new_status, now, item.shortcode),
+                    )
+                    self._record_event(conn, item.shortcode, event_type, new_status, detail, now)
+                    recovered.append(item.model_copy(update={"status": new_status, "updated_at": now}))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return {"requeued": requeued, "dead_lettered": dead_lettered, "items": recovered}
+
+    def get_item(self, shortcode: str) -> QueueItem | None:
+        if not self.exists():
+            return None
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                "note_path, skip_reason, error, attempts FROM jobs WHERE shortcode = ?",
+                (shortcode,),
+            ).fetchone()
+        return _row_to_item(row) if row is not None else None
+
+    def read_all(self) -> dict[str, QueueItem]:
+        if not self.exists():
+            return {}
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                "note_path, skip_reason, error, attempts FROM jobs ORDER BY seq ASC"
+            ).fetchall()
+        return {row[0]: _row_to_item(row) for row in rows}
+
+    def pending(self, *, retry_failed: bool = False) -> list[QueueItem]:
+        if not self.exists():
+            return []
+        statuses = ("pending", "failed") if retry_failed else ("pending",)
+        placeholders = ",".join("?" for _ in statuses)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                f"note_path, skip_reason, error, attempts FROM jobs "
+                f"WHERE status IN ({placeholders}) ORDER BY seq ASC",
+                statuses,
+            ).fetchall()
+        return [_row_to_item(row) for row in rows]
+
+    def dead_letter_items(self) -> list[QueueItem]:
+        if not self.exists():
+            return []
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
+                "note_path, skip_reason, error, attempts FROM jobs "
+                "WHERE status = 'dead_letter' ORDER BY seq ASC"
+            ).fetchall()
+        return [_row_to_item(row) for row in rows]
+
+    def list_events(self, shortcode: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        if not self.exists():
+            return []
+        with closing(self._connect()) as conn:
+            if shortcode:
+                rows = conn.execute(
+                    "SELECT id, shortcode, event_type, status, detail, created_at FROM job_events "
+                    "WHERE shortcode = ? ORDER BY id ASC LIMIT ?",
+                    (shortcode, max(limit, 1)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, shortcode, event_type, status, detail, created_at FROM job_events "
+                    "ORDER BY id ASC LIMIT ?",
+                    (max(limit, 1),),
+                ).fetchall()
+        return [
+            {
+                "id": r[0],
+                "shortcode": r[1],
+                "event_type": r[2],
+                "status": r[3],
+                "detail": r[4],
+                "created_at": r[5],
+            }
+            for r in rows
+        ]
+
+    def export_jsonl(self, target_path: Path) -> int:
+        """Export current SQLite jobs to portable JSONL format atomically."""
+        items = list(self.read_all().values())
+        payload = "".join(item.model_dump_json() + "\n" for item in items)
+        atomic_write_text(target_path, payload)
+        return len(items)

@@ -11,8 +11,9 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from filelock import FileLock
 
-from ..core.models import QueueItem, QueueStatus, utcnow_iso
+from ..core.models import QueueItem, QueueStatus
 from ..core.utils import atomic_write_text
+from ..storage.sqlite_queue import SQLiteQueueStore
 
 IG_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am"}
 YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
@@ -22,7 +23,7 @@ _YT_SHORT_RE = re.compile(r"(?:^|/)shorts/([A-Za-z0-9_-]{11})(?=/|$)")
 _YT_BE_RE = re.compile(r"^/([A-Za-z0-9_-]{11})(?=/|$)")
 _TT_VIDEO_RE = re.compile(r"(?:^|/)(?:@[^/]+/)?(?:video|v)/(\d+)(?=/|$)")
 _SHARE_SEG_RE = re.compile(r"[A-Za-z0-9_-]+")
-ALL_STATUSES: tuple[str, ...] = ("pending", "processing", "processed", "skipped", "failed")
+ALL_STATUSES: tuple[str, ...] = ("pending", "processing", "processed", "skipped", "failed", "dead_letter")
 
 
 def _extract_share_path(path: str) -> str | None:
@@ -171,6 +172,7 @@ class QueueManager:
         self.vault = Path(vault).expanduser()
         self.queue_path = self.vault / "inbox" / "reels-queue.jsonl"
         self.index_path = self.vault / "sources" / ".reels_index.json"
+        self.store = SQLiteQueueStore(self.vault)
         self._lock_obj: FileLock | None = None
 
     @property
@@ -192,7 +194,12 @@ class QueueManager:
             fh.flush()
             os.fsync(fh.fileno())
 
-    def read_queue(self) -> dict[str, QueueItem]:
+    def _ensure_migrated(self) -> int:
+        if self.queue_path.exists() and not self.store.exists():
+            return self.store.migrate_from_jsonl(self.queue_path)
+        return 0
+
+    def _read_jsonl(self) -> dict[str, QueueItem]:
         """Collapse the append-only log: the last line per shortcode wins; order = first enqueue."""
         items: dict[str, QueueItem] = {}
         if not self.queue_path.exists():
@@ -212,6 +219,12 @@ class QueueManager:
                 items[item.shortcode] = item
         return items
 
+    def read_queue(self) -> dict[str, QueueItem]:
+        """Return current queue items keyed by shortcode (SQLite authoritative when present)."""
+        if self.store.exists():
+            return self.store.read_all()
+        return self._read_jsonl()
+
     def load_index(self) -> dict[str, dict]:
         if self.index_path.exists():
             try:
@@ -220,18 +233,24 @@ class QueueManager:
                     return data
             except (json.JSONDecodeError, OSError):
                 pass
-        return self.rebuild_index() if self.queue_path.exists() else {}
+        return self.rebuild_index() if (self.store.exists() or self.queue_path.exists()) else {}
 
     def _save_index(self, index: dict[str, dict]) -> None:
         atomic_write_text(self.index_path, json.dumps(index, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
     def rebuild_index(self) -> dict[str, dict]:
-        """Recreate the index from the queue log (self-healing if the index is lost/corrupt)."""
+        """Recreate the index from SQLite or the queue log (self-healing if the index is lost/corrupt)."""
         with self._lock:
             index = {sc: _index_entry(it) for sc, it in self.read_queue().items()}
             if index:
                 self._save_index(index)
             return index
+
+    def export_jsonl(self, target: Path | None = None) -> int:
+        """Export current SQLite queue state to portable JSONL format."""
+        with self._lock:
+            self._ensure_migrated()
+            return self.store.export_jsonl(target or self.queue_path)
 
     # ------------------------------------------------------------------ enqueue
     def _enqueue_one(self, index: dict[str, dict], url: str, source: str, force: bool) -> dict:
@@ -249,13 +268,15 @@ class QueueManager:
         item = QueueItem(shortcode=shortcode, url=canonical, source=source)
         if existing:
             item.note_path = existing.get("note_path")  # keep it so a forced re-run overwrites, never duplicates
-        self._append(item)
-        index[shortcode] = _index_entry(item)
+        stored = self.store.upsert_job(item, event_type="enqueued", detail=f"source={source}")
+        self._append(stored)
+        index[shortcode] = _index_entry(stored)
         return {"ok": True, "result": "enqueued", "shortcode": shortcode, "url": canonical,
                 "status": "pending", "kind": kind, "message": "Queued"}
 
     def enqueue(self, url: str, source: str = "manual", force: bool = False) -> dict:
         with self._lock:
+            self._ensure_migrated()
             index = self.load_index()
             result = self._enqueue_one(index, url, source, force)
             if result["result"] == "enqueued":
@@ -266,6 +287,7 @@ class QueueManager:
         shortcodes: list[str] = []
         summary: dict[str, Any] = {"enqueued": 0, "duplicates": 0, "invalid": 0, "shortcodes": shortcodes}
         with self._lock:
+            self._ensure_migrated()
             index = self.load_index()
             seen: set[str] = set()
             for url in urls:
@@ -289,7 +311,9 @@ class QueueManager:
 
     # ------------------------------------------------------------------ state
     def get_item(self, shortcode: str) -> QueueItem | None:
-        return self.read_queue().get(shortcode)
+        if self.store.exists():
+            return self.store.get_item(shortcode)
+        return self._read_jsonl().get(shortcode)
 
     def update_status(
         self,
@@ -300,24 +324,25 @@ class QueueManager:
         skip_reason: str | None = None,
         error: str | None = None,
         count_attempt: bool = False,
+        dead_letter_on_exhaustion: bool = False,
     ) -> QueueItem:
         with self._lock:
-            item = self.read_queue().get(shortcode)
+            self._ensure_migrated()
             index = self.load_index()
-            if item is None:
+            if self.store.get_item(shortcode) is None:
                 entry = index.get(shortcode)
                 if entry is None:
                     raise KeyError(f"Unknown shortcode: {shortcode}")
-                item = QueueItem(shortcode=shortcode, url=entry["url"], note_path=entry.get("note_path"))
-            updated = item.model_copy(
-                update={
-                    "status": status,
-                    "updated_at": utcnow_iso(),
-                    "note_path": note_path if note_path is not None else item.note_path,
-                    "skip_reason": skip_reason,
-                    "error": (error or None) and error[:500],
-                    "attempts": item.attempts + (1 if count_attempt else 0),
-                }
+                seed = QueueItem(shortcode=shortcode, url=entry["url"], note_path=entry.get("note_path"))
+                self.store.upsert_job(seed, event_type="migrated", detail="seeded from index")
+            updated = self.store.update_status(
+                shortcode,
+                status,
+                note_path=note_path,
+                skip_reason=skip_reason,
+                error=error,
+                count_attempt=count_attempt,
+                dead_letter_on_exhaustion=dead_letter_on_exhaustion,
             )
             self._append(updated)
             index[shortcode] = _index_entry(updated)
@@ -325,17 +350,26 @@ class QueueManager:
             return updated
 
     def pending(self, *, retry_failed: bool = False) -> list[QueueItem]:
+        if self.store.exists():
+            return self.store.pending(retry_failed=retry_failed)
         wanted = {"pending"} | ({"failed"} if retry_failed else set())
-        return [i for i in self.read_queue().values() if i.status in wanted]
+        return [i for i in self._read_jsonl().values() if i.status in wanted]
 
-    def reset_stale_processing(self) -> int:
-        """Items left in ``processing`` by a crashed run go back to ``pending``."""
-        count = 0
-        for item in self.read_queue().values():
-            if item.status == "processing":
-                self.update_status(item.shortcode, "pending")
-                count += 1
-        return count
+    def reset_stale_processing(self, now_iso: str | None = None, *, dead_letter_exhausted: bool = False) -> int:
+        """Items left in ``processing`` by a crashed run go back to ``pending`` (or ``dead_letter`` if exhausted)."""
+        with self._lock:
+            self._ensure_migrated()
+            if not self.store.exists():
+                return 0
+            rec = self.store.reclaim_expired_leases(now_iso=now_iso, dead_letter_exhausted=dead_letter_exhausted)
+            items: list[QueueItem] = rec["items"]
+            if items:
+                index = self.load_index()
+                for item in items:
+                    self._append(item)
+                    index[item.shortcode] = _index_entry(item)
+                self._save_index(index)
+            return int(rec["requeued"]) + int(rec["dead_lettered"])
 
     def stats(self) -> dict:
         index = self.load_index()

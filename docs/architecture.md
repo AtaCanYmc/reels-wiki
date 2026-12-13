@@ -10,8 +10,9 @@
 
 | Path | Purpose |
 | :--- | :--- |
-| `inbox/reels-queue.jsonl` | Append-only queue of ingested Instagram URLs |
-| `sources/.reels_index.json` | Shortcode-keyed state index (`pending`, `processing`, `processed`, `skipped`, `failed`) |
+| `inbox/reels-queue.jsonl` | Append-only JSONL mirror / portable export of ingested URLs |
+| `sources/.reels_queue.sqlite` | Authoritative SQLite Queue Engine V2 (WAL, worker leases, dead-letter queue, event history) |
+| `sources/.reels_index.json` | Shortcode-keyed state index (`pending`, `processing`, `processed`, `skipped`, `failed`, `dead_letter`) |
 | `sources/reels/<code>.json` | Raw extracted metadata, caption, transcript, and vision notes |
 | `<folder>/<slug>.md` | Synthesized atomic Markdown note with YAML frontmatter |
 | `_index.md` | Idempotent vault index updated on each kept note |

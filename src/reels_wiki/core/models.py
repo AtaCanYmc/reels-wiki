@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ARTIFACT_SCHEMA_VERSION = 1
 QUEUE_SCHEMA_VERSION = 1
-QueueStatus = Literal["pending", "processing", "processed", "skipped", "failed"]
+QueueStatus = Literal["pending", "processing", "processed", "skipped", "failed", "dead_letter"]
 
 
 def utcnow_iso() -> str:

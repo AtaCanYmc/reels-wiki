@@ -12,7 +12,8 @@
 | :--- | :--- | :--- |
 | Configuration | `config.yaml` (`schema_version: 1`, optional) | Unknown keys rejected (`extra="forbid"`); deprecated v1 keys emit `DeprecationWarning` for at least one minor release before removal |
 | Extracted Artifacts | `sources/reels/<shortcode>.json` (`schema_version: 1`) | Loaded with `extra="ignore"`; older artifacts without `schema_version` and newer additive fields remain reprocessable offline |
-| Queue Log | `inbox/reels-queue.jsonl` (`schema_version: 1`) | Append-only JSONL snapshots loaded with `extra="ignore"`; corrupted or lost `sources/.reels_index.json` rebuilds from this log |
+| Queue Store (V2) | `sources/.reels_queue.sqlite` | SQLite WAL queue with automatic lossless migration from `inbox/reels-queue.jsonl`, worker leases, dead-letter queue, and `QueueManager.export_jsonl()` export |
+| Queue Log (V1 Mirror) | `inbox/reels-queue.jsonl` (`schema_version: 1`) | Append-only JSONL snapshots mirrored for v1 compatibility and loaded with `extra="ignore"` |
 | Public Python SDK | `reels_wiki.__all__` (`11` symbols) | Locked exports: `Config`, `ConfigError`, `QueueManager`, `enqueue`, `extract_shortcode`, `import_ig_export`, `load_config`, `normalize_url`, `process_queue`, `queue_stats`, `reprocess` |
 
 ---

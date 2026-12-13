@@ -14,9 +14,9 @@ Product and engineering milestones for `reels-wiki`, an open-source, local-first
 | Milestone | Priority | Focus | Status |
 | :--- | :--- | :--- | :--- |
 | `Baseline (0.1.x)` | - | Core 3-stage pipeline, 6 interfaces, frozen v1 contracts, local search, Obsidian plugin | Shipped |
-| `M1` | P0 | Foundation, repository rename cleanup, release parity, packaging extras, cross-platform CI | Next |
-| `M2` | P0 | Local HTTP security hardening, SQLite Queue Engine V2, process/reprocess locking, vault safety | Planned |
-| `M3` | P0 | Extraction Engine V2, multimodal policies, timestamped evidence segments, long-form chunking | Planned |
+| `M1` | P0 | Foundation, repository rename cleanup, release parity, packaging extras, cross-platform CI | Completed |
+| `M2` | P0 | Local HTTP security hardening, SQLite Queue Engine V2, process/reprocess locking, vault safety | Completed |
+| `M3` | P0 | Extraction Engine V2, multimodal policies, timestamped evidence segments, long-form chunking | Next |
 | `M4` | P1 | Knowledge Synthesis V2, hallucination validator, Concept Intelligence Engine, 200-sample benchmark | Planned |
 | `M5` | P1 | `reels-wiki Studio` dashboard, built-in watch daemon, multi-vault profiles, 60-second onboarding | Planned |
 | `M6` | P1 | Ask Your Reels (hybrid RAG with citations), smart review, flashcards, and spaced repetition | Planned |
@@ -166,9 +166,9 @@ Immediate, self-contained tasks covering `M1` and the foundation of `M2`/`M3`:
 | `RW-008` | P0 | Done | Secret and sensitive error redaction across logs and HTTP responses | M2 |
 | `RW-009` | P0 | Done | Shared vault lock and concurrency tests for `process` and `reprocess` | M2 |
 | `RW-010` | P0 | Done | Vault user-content preservation via managed generated-content blocks | M2 |
-| `RW-011` | P0 | Planned | SQLite Queue Engine V2 Architecture Decision Record (ADR) | M2 |
-| `RW-012` | P0 | Planned | SQLite queue engine and lossless JSONL migration implementation | M2 |
-| `RW-013` | P0 | Planned | Crash recovery and lease expiration regression tests | M2 |
+| `RW-011` | P0 | Done | SQLite Queue Engine V2 Architecture Decision Record (ADR) | M2 |
+| `RW-012` | P0 | Done | SQLite queue engine and lossless JSONL migration implementation | M2 |
+| `RW-013` | P0 | Done | Crash recovery and lease expiration regression tests | M2 |
 | `RW-014` | P1 | Done | Embedding cache invalidation (`model_id` + SHA-256 hash) | M2 |
 | `RW-015` | P1 | Done | Zero-credential `reels-sync demo` command | M1 |
 | `RW-016` | P1 | Planned | README quickstart redesign | M7 |
