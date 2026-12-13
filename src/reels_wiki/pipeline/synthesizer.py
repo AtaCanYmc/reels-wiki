@@ -99,7 +99,10 @@ class GroqProvider(BaseProvider):
     name = "groq"
 
     def complete(self, system: str, user: str, cfg: Config) -> str:
-        from groq import Groq
+        try:
+            from groq import Groq
+        except ImportError as exc:
+            raise ConfigError('groq is not installed: pip install "reels-wiki[groq]"') from exc
 
         client = Groq(api_key=cfg.require_key("groq"))
         resp = client.chat.completions.create(
@@ -127,8 +130,11 @@ class GeminiProvider(BaseProvider):
     name = "gemini"
 
     def complete(self, system: str, user: str, cfg: Config) -> str:
-        from google import genai
-        from google.genai import types
+        try:
+            from google import genai
+            from google.genai import types
+        except ImportError as exc:
+            raise ConfigError('google-genai is not installed: pip install "reels-wiki[gemini]"') from exc
 
         client = genai.Client(api_key=cfg.require_key("gemini"))
         kwargs: dict[str, Any] = dict(

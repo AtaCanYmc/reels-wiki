@@ -1,6 +1,6 @@
 # Architecture
 
-`reels-wiki` is a local-first pipeline that ingests saved Instagram Reels, YouTube Shorts, and TikTok videos, extracts text through a 3-stage waterfall, synthesizes atomic notes via LLM, and updates a 3-layer Obsidian LLM Wiki vault.
+`reels-wiki` is a local-first Social Media Knowledge Engine backed by SQLite Queue Engine V2 (`sources/.reels_queue.sqlite`), configurable multimodal extraction (`fast`, `balanced`, `deep`, `offline`, `custom`), LLM synthesis, and an Obsidian Markdown vault.
 
 ## Data Flow
 

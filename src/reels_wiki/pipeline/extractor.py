@@ -197,7 +197,10 @@ def _probe_duration(video: Path, ffmpeg: str) -> float | None:
 
 # ---------------------------------------------------------------------- transcription
 def _transcribe_groq(path: Path, cfg: ExtractionConfig, api_key: str) -> str:
-    from groq import Groq
+    try:
+        from groq import Groq
+    except ImportError as exc:
+        raise ConfigError('groq is not installed: pip install "reels-wiki[groq]"') from exc
 
     kwargs: dict[str, Any] = {
         "file": (path.name, path.read_bytes()),
@@ -268,8 +271,11 @@ def _download_images(image_urls: list[str], outdir: Path) -> list[Path]:
 
 
 def _vision_notes_from_frames(frames: list[Path], cfg: Config) -> str:
-    from google import genai
-    from google.genai import types
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError as exc:
+        raise ConfigError('google-genai is not installed: pip install "reels-wiki[gemini]"') from exc
 
     parts: list[Any] = [types.Part.from_bytes(data=f.read_bytes(), mime_type="image/jpeg") for f in frames]
     parts.append(render_prompt("vision_ocr.j2", n=len(frames)))

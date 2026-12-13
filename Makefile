@@ -90,19 +90,19 @@ lint: ## Run ruff linter on src and tests
 typecheck: ## Run mypy type checker on src/reels_wiki
 	$(MYPY) src/reels_wiki
 
-check-docs: ## Verify README links exist, docs have no em-dashes, and no legacy reels-secretary drift
+check-docs: ## Verify internal links across README/ROADMAP/docs, zero em-dashes in README/docs, and zero legacy rename refs
 	@$(PYTHON) -c 'import pathlib, re; \
-		docs = [pathlib.Path("README.md"), pathlib.Path("ROADMAP.md")] + sorted(pathlib.Path("docs").glob("*.md")); \
-		[(_ for _ in ()).throw(AssertionError(f"Em-dash found in {p}")) for p in docs if "—" in p.read_text()]; \
+		em_docs = [pathlib.Path("README.md")] + sorted(pathlib.Path("docs").glob("*.md")) + sorted(pathlib.Path("docs/adr").glob("*.md")); \
+		[(_ for _ in ()).throw(AssertionError(f"Em-dash found in {p}")) for p in em_docs if "—" in p.read_text()]; \
+		docs = em_docs + [pathlib.Path("ROADMAP.md")]; \
 		rename_files = [pathlib.Path("README.md"), pathlib.Path("pyproject.toml"), pathlib.Path("site/index.html")] + sorted(pathlib.Path("docs").glob("*.md")); \
 		[(_ for _ in ()).throw(AssertionError(f"Legacy reels-secretary reference found in {p}")) for p in rename_files if "reels-secretary" in p.read_text()]; \
-		readme = pathlib.Path("README.md").read_text(); \
-		links = re.findall(r"\]\(([^)#http][^)]*)\)", readme) + re.findall(r"src=\"([^\"]+)\"", readme); \
-		missing = [l for l in links if not pathlib.Path(l).exists()]; \
+		links = [(p, raw.split("#", 1)[0]) for p in docs for raw in (re.findall(r"\]\(([^)#http][^)]*)\)", p.read_text()) + re.findall(r"src=\"([^\"]+)\"", p.read_text())) if not raw.startswith(("mailto:", "tel:", "data:")) and raw.split("#", 1)[0]]; \
+		missing = [f"{p}: {t}" for p, t in links if not (p.parent / t).resolve().exists()]; \
 		assert not missing, f"Missing links: {missing}"; \
-		print(f"Docs check passed ({len(docs)} markdown files, {len(links)} README links, 0 legacy rename refs).")'
+		print(f"Docs check passed ({len(docs)} markdown files, {len(links)} internal links, 0 legacy rename refs).")'
 
-check-release: ## Validate release-please JSON/YAML and version parity
+check-release: ## Validate release-please JSON/YAML, extra-files paths, and version parity
 	@$(PYTHON) -c 'import json, pathlib, re; \
 		cfg = json.loads(pathlib.Path("release-please-config.json").read_text()); \
 		manifest = json.loads(pathlib.Path(".release-please-manifest.json").read_text()); \
@@ -113,7 +113,10 @@ check-release: ## Validate release-please JSON/YAML and version parity
 		obs_ver = json.loads(pathlib.Path("obsidian-plugin/manifest.json").read_text())["version"]; \
 		assert m_ver == py_ver == init_ver == ext_ver == obs_ver, f"Version mismatch: manifest={m_ver}, pyproject={py_ver}, __init__={init_ver}, extension={ext_ver}, obsidian={obs_ver}"; \
 		assert "packages" in cfg and "." in cfg["packages"]; \
-		print(f"Release config and version parity OK ({m_ver}).")'
+		extra_paths = [ef["path"] for ef in cfg["packages"]["."].get("extra-files", []) if isinstance(ef, dict) and "path" in ef]; \
+		missing_ef = [ep for ep in extra_paths if not pathlib.Path(ep).exists()]; \
+		assert not missing_ef, f"Missing release-please extra-files: {missing_ef}"; \
+		print(f"Release config and version parity OK ({m_ver}, {len(extra_paths)} extra-files verified).")'
 	@$(VENV_PYTHON) -c 'import yaml, pathlib; yaml.safe_load(pathlib.Path(".github/workflows/release-please.yml").read_text()); print("Workflow YAML syntax OK.")' 2>/dev/null || \
 		$(PYTHON) -c 'import yaml, pathlib; yaml.safe_load(pathlib.Path(".github/workflows/release-please.yml").read_text()); print("Workflow YAML syntax OK.")'
 

@@ -229,7 +229,7 @@
           <span class="section-kicker" data-i18n="pipeline.kicker">Cost-Aware Extraction</span>
           <h2 data-i18n="pipeline.title">Escalates to audio and vision only when text is missing</h2>
           <p class="section-desc">
-            <span data-i18n="pipeline.desc1">Every item moves through a 3-stage waterfall. Extracted payloads are stored in</span> <code>sources/reels/&lt;shortcode&gt;.json</code><span data-i18n="pipeline.desc2">, and raw media files never enter the vault.</span>
+            <span data-i18n="pipeline.desc1">Every item runs through configurable multimodal extraction modes (`fast`, `balanced`, `deep`, `offline`, `custom`). Extracted payloads and timestamped evidence are stored in</span> <code>sources/reels/&lt;shortcode&gt;.json</code><span data-i18n="pipeline.desc2">, and raw media files never enter the vault.</span>
           </p>
         </div>
 
@@ -278,7 +278,7 @@
             style="width:100%;height:auto;border-radius:12px;border:1px solid var(--border-default);"
           />
           <figcaption style="margin-top: 0.6rem; font-size: 0.875rem; color: var(--ink-secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-            <span>Core Pipeline Architecture: six capture surfaces, O(1) index gate, 3-stage waterfall, LLM filter, and 3-layer vault sync.</span>
+            <span>Core Pipeline Architecture: six capture surfaces, SQLite Queue Engine V2, multimodal extraction, LLM filter, and 3-layer vault sync.</span>
             <a href="architecture-diagram.html" style="color: var(--accent); font-weight: 600;">Open full-size schematic</a>
           </figcaption>
         </figure>
@@ -669,7 +669,7 @@ reels-sync stats</code></pre>
           <div class="spec-row">
             <h3>Architecture &amp; Schematic</h3>
             <p>
-              Data flow, 3-stage extraction thresholds, frozen v1 schemas, and visual pipeline overview.
+              Data flow, multimodal extraction modes, SQLite Queue Engine V2, frozen v1/v2 schemas, and visual pipeline overview.
               <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Architecture Guide</a> ·
               <a href="architecture-diagram.html" style="color: var(--accent); font-weight: 600;">Full Schematic</a> ·
               <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/step-by-step.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Step-by-Step</a>

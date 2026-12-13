@@ -18,6 +18,21 @@
 
 ---
 
+## Version Ownership Policy
+
+`reels-wiki` uses lockstep SemVer versioning managed by `release-please` across all first-party distribution manifests:
+
+| Surface | Manifest File(s) | Ownership Rule |
+| :--- | :--- | :--- |
+| Python package (`reels-wiki`) | `pyproject.toml`, `src/reels_wiki/__init__.py` | Authoritative version from `.release-please-manifest.json` |
+| Browser extension | `extension/manifest.json` | Synchronized by `release-please` `extra-files` |
+| Obsidian plugin | `obsidian-plugin/manifest.json`, `obsidian-plugin/versions.json` | Synchronized by `release-please`; `versions.json` maps plugin versions to `minAppVersion` |
+| Website & Changelog | `site/index.html`, `CHANGELOG.md` | Synchronized by `release-please` |
+
+Automated parity is enforced by `make check-release` in local verification and CI.
+
+---
+
 ## Deprecation Policy
 
 - Before any `config.yaml` key is removed or renamed across minor versions, it is registered in `DEPRECATED_CONFIG_KEYS` (`src/reels_wiki/core/config.py`) and remains functional while emitting a Python `DeprecationWarning` from `load_config()`.

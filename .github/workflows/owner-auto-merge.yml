@@ -5,13 +5,14 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     if: github.event.pull_request.user.login == github.repository_owner && !github.event.pull_request.draft
     steps:
       - name: Approve and Enable Auto-Merge for Owner PR

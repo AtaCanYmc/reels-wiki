@@ -300,9 +300,9 @@ process_queue(cfg, limit=3)
 
 Every incoming URL variant (`/reel/`, `/reels/`, `/p/`, `/tv/`, optional `/<user>/`, and tracking query parameters) is reduced to its 11-character shortcode and normalized to `https://www.instagram.com/reel/<shortcode>/`.
 
-`sources/.reels_index.json` acts as an O(1) lookup gate mapping each shortcode to `{status, url, note_path, updated_at}`. The queue at `inbox/reels-queue.jsonl` is append-only, where the last snapshot per shortcode determines the current state. If the index is lost or corrupted, it is rebuilt from the queue. All writes are atomic and guarded by a file lock. Items left in `processing` after a crash are automatically reset on the next run. A forced re-run reuses the existing `note_path` and preserves user edits to `status` and `created` frontmatter fields.
+`sources/.reels_queue.sqlite` (SQLite Queue Engine V2, WAL mode) is the authoritative queue store with transactional state transitions, worker leases, dead-letter tracking, and an audit event log. Legacy `inbox/reels-queue.jsonl` files migrate losslessly on first run, and v1 JSONL + `sources/.reels_index.json` mirrors remain supported for backward compatibility and portable export (`QueueManager.export_jsonl()`). Items left in `processing` after a crash are automatically recovered via lease expiration. A forced re-run reuses the existing `note_path` and preserves user edits to `status`, `created`, and any Markdown outside `<!-- reels-wiki:generated:start/end -->`.
 
-### Step 2: Cost-aware 3-stage waterfall extraction
+### Step 2: Multimodal extraction modes (`fast`, `balanced`, `deep`, `offline`, `custom`)
 
 1. **Metadata**: Calls `yt_dlp` Python API with `extract_info(download=False)` to retrieve the caption, creator, duration, upload date, and subtitles.
 2. **Audio transcription**: Runs only when the caption is shorter than `min_caption_chars` (default `150`) and no usable subtitles exist. Audio is downloaded to a temporary directory and transcribed with Groq `whisper-large-v3-turbo` or local `faster-whisper`.
@@ -465,6 +465,7 @@ Tests run offline via `make test` (`pytest`) without making network or LLM API c
 - [Search, Curation & Digests](docs/search-and-curation.md)
 - [Configuration Reference](docs/configuration.md)
 - [Migration Policy](docs/migration.md)
+- [Release Capability Manifest](docs/release-capabilities.md)
 - [ADR-001: SQLite Queue V2](docs/adr/adr-001-sqlite-queue-v2.md)
 - [ADR-002: Artifact Schema V2](docs/adr/adr-002-artifact-schema-v2.md)
 - [AI Benchmark Corpus](benchmarks/README.md)
