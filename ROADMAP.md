@@ -1,207 +1,138 @@
-# Roadmap
+# reels-wiki — Product & Engineering Roadmap
 
-Product and engineering milestones for `reels-wiki`, an open-source, local-first Social Media Knowledge Engine that turns saved short-form and long-form videos into searchable, connected, evidence-backed Markdown notes.
+> Updated: 2026-12-14 | Reviewed main: `e242851e` | Package metadata: `0.1.5`
 
-## Product Direction
+**Mission:** Turn saved social media into a private, searchable, evidence-backed knowledge base. Stop saving. Start knowing.
 
-`reels-wiki` is architected as a modular monolith backed by local SQLite storage, pluggable media/LLM providers, and plain-text Markdown vaults.
+## Status and release policy
 
-- **Local-first vs. offline**: All vault files, queue state, and search indexes live on the user's machine. Fetching new social media URLs requires network access. Reprocessing stored `sources/reels/*.json` artifacts, local transcription (`faster-whisper`), and local synthesis (`ollama`) run completely offline.
-- **Milestone decoupling**: Upcoming work is tracked by engineering milestones (`M1` through `M7`) rather than speculative SemVer tags. Published releases are managed by `release-please` and must match across `pyproject.toml`, `src/reels_wiki/__init__.py`, `.release-please-manifest.json`, `extension/manifest.json`, and `obsidian-plugin/manifest.json`.
+This roadmap distinguishes implementation on main, verified acceptance, and published releases. A merged commit is not a published feature. Release PR #8 (0.1.6) and grouped dependency PR #14 were open at review time. Live deployment and PyPI installation were not independently verified. All thresholds below are proposed acceptance targets, not measured results.
 
-## Milestone Overview
+| Milestone | Priority | Status | Estimated focused days |
+|---|---|---|---:|
+| M1 — Foundation | P0 | Implemented; release verification pending | 2–4 |
+| M2 — Security & durability | P0 | Partial; integration gates pending | 5–9 |
+| M3 — Extraction V2 | P0 | Partial; provenance and long-form pending | 7–12 |
+| M4 — Knowledge intelligence | P1 | Benchmark scaffold only | 10–16 |
+| M5 — Studio & onboarding | P1 | Initial dashboard/demo implemented | 8–14 |
+| M6 — Ask Your Reels | P1 | Planned | 7–12 |
+| M7 — Ecosystem & launch | P1/P2 | Partial distribution infrastructure | 5–10 |
 
-| Milestone | Priority | Focus | Status |
-| :--- | :--- | :--- | :--- |
-| `Baseline (0.1.x)` | - | Core 3-stage pipeline, 6 interfaces, frozen v1 contracts, local search, Obsidian plugin | Shipped |
-| `M1` | P0 | Foundation, repository rename cleanup, release parity, packaging extras, cross-platform CI | Completed |
-| `M2` | P0 | Local HTTP security hardening, SQLite Queue Engine V2, process/reprocess locking, vault safety | Completed |
-| `M3` | P0 | Extraction Engine V2, multimodal policies, timestamped evidence segments, long-form chunking | Next |
-| `M4` | P1 | Knowledge Synthesis V2, hallucination validator, Concept Intelligence Engine, 200-sample benchmark | Planned |
-| `M5` | P1 | `reels-wiki Studio` dashboard, built-in watch daemon, multi-vault profiles, 60-second onboarding | Planned |
-| `M6` | P1 | Ask Your Reels (hybrid RAG with citations), smart review, flashcards, and spaced repetition | Planned |
-| `M7` | P1/P2 | Obsidian Community Store, browser stores, Python plugin entry points, graph export, interactive demo | Future |
+Estimates are planning ranges for one developer, not commitments. Preserve M1–M7 identifiers; use release-please for actual SemVer. P0 blocks broad launch; P1 delivers core product value; P2 is optional expansion.
 
-## Shipped Baseline (`0.1.x`)
+## Implemented baseline on main
 
-Capabilities currently implemented and verified in the `0.1.x` release line:
+- CLI, SDK, MCP, Telegram, HTTP/dashboard, browser extension, Obsidian plugin, agent skill; Instagram/Shorts/TikTok ingestion and Instagram export import.
+- SQLite WAL queue, migration, leases/dead-letter/event primitives; shared process/reprocess lock.
+- Default HTTP authentication, Host/Origin checks and body limit; generated note markers; search cache invalidation and FTS5 hybrid search.
+- Artifact V2, evidence schema, extraction modes and adapter registry scaffolding; 16-case benchmark seed across eight categories.
+- Provider extras, offline demo, cross-platform CI configuration, release automation and Homebrew dispatch.
 
-- **Core Pipeline (`src/reels_wiki/`)**: URL normalization (Instagram Reels/posts/carousels/`/share/...`, YouTube Shorts, TikTok), Instagram JSON export importer, append-only queue (`inbox/reels-queue.jsonl`) with JSON index (`sources/.reels_index.json`), crash recovery, 3-stage waterfall extraction (`pipeline/extractor.py`), Groq/Gemini/Ollama LLM synthesis with noise filtering (`pipeline/synthesizer.py`), stage/token observability, bounded worker concurrency (`--workers`), and atomic vault writes (`vault/writer.py`, `vault/context.py`).
-- **Interfaces**: CLI (`reels-sync`), Python SDK (`reels_wiki.__all__`), MCP server (`reels-wiki-mcp`), allowlisted Telegram capture bot (`reels-wiki-telegram`), local HTTP ingest server + initial dashboard (`interfaces/http_server.py`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
-- **Vault & Retrieval**: Frozen v1 schemas (`config.yaml`, `sources/reels/<shortcode>.json`, `inbox/reels-queue.jsonl`), optional local semantic search (`sources/.embeddings.sqlite` via Ollama or `fastembed`), bidirectional concept backlinks, interactive inbox review TUI (`reels-sync review`), weekly/topic-scoped digests (`reels-sync digest`), custom Jinja note templates, and per-folder prompt profiles.
-- **Distribution & Governance**: PyPI publishing, Docker / Docker Compose, Homebrew formula, `launchd`/`systemd` deployment templates, CI lint/type/coverage gates, and `release-please` automation.
+Evidence: [commits](https://github.com/AtaCanYmc/reels-wiki/commits/main/), [existing roadmap](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/ROADMAP.md). Do not infer full acceptance from this inventory.
 
-## M1: Foundation & Release Hardening (P0)
+## M1 — Release and documentation integrity (P0)
 
-Focus: Eliminate remaining repository naming drift, enforce strict release/version parity, slim default dependencies, expand OS test coverage, and ship a zero-credential demo path.
+- [ ] RW-101 Review #8 and #14, check actual CI results and release diff; regenerate release PR if stale. Publish only after gates pass.
+- [ ] RW-102 Build wheel/sdist; install from artifacts and published PyPI in fresh environments; smoke CLI/demo and each provider extra, including missing-extra errors.
+- [ ] RW-103 Verify Ubuntu/macOS/Windows CI, Windows paths/locking, Unicode, ffmpeg discovery; pin third-party actions to reviewed SHAs and restrict workflow permissions.
+- [ ] RW-104 Define version ownership for Python, extension and Obsidian (independent versions if necessary); automate consistency checks for release metadata, docs and website.
+- [ ] RW-105 Remove stale JSONL-primary and waterfall-only descriptions in README, site, diagrams and docs; preserve migration instructions. Select one canonical website and align metadata, sitemap, links and repo homepage.
+- [ ] RW-106 Add link checks, installed-package smoke tests and a release capability manifest; distinguish main-only and shipped features. Verify Homebrew/Docker/extension distribution independently.
 
-- **Repository Rename Migration (`pyproject.toml`, `README.md`, `docs/`, `site/index.html`)**:
-  - Replace all remaining `reels-secretary` repository URLs, clone paths, MCP examples, and service working directories with `reels-wiki`, and add a link/reference check in `make check-docs`.
-- **Release & Version Parity Gate (`Makefile`, `.github/workflows/ci.yml`, `release-please-config.json`)**:
-  - Keep `pyproject.toml`, `src/reels_wiki/__init__.py`, `.release-please-manifest.json`, `extension/manifest.json`, `obsidian-plugin/manifest.json`, and `CHANGELOG.md` synchronized automatically, without conflating roadmap milestones with published SemVer tags.
-- **Optional Provider & Feature Extras (`pyproject.toml`)**:
-  - Move cloud provider SDKs and optional features out of base dependencies into explicit extras: `reels-wiki[groq]`, `reels-wiki[gemini]`, `reels-wiki[local]`, `reels-wiki[semantic]` (including `fastembed`), `reels-wiki[mcp]`, and `reels-wiki[all]`.
-- **Cross-Platform CI & Clean-Install Smoke Tests (`.github/workflows/ci.yml`)**:
-  - Expand CI beyond Ubuntu to include macOS and Windows runners (validating file locking, Unicode paths, `ffmpeg` discovery, and browser cookie handling) plus clean virtual-environment install smoke tests.
-- **Zero-Credential Onboarding Baseline (`interfaces/cli.py`)**:
-  - Add `reels-sync demo` (runs end-to-end against a bundled sample artifact without Instagram cookies or API keys), `reels-sync quickstart`, and `reels-sync doctor --fix` / `--json`.
+**Gate:** clean installation and demo from the published artifact on supported OSes; no misleading release claims; CI green. Do not mark M1 verified before evidence exists.
 
-**Exit Criteria**: Zero `reels-secretary` references remain in user-facing configs or docs, `pip install reels-wiki` installs cleanly without cloud SDKs, `reels-sync demo` succeeds offline with zero credentials, and CI passes on Ubuntu, macOS, and Windows.
+## M2 — Durable execution and trust boundary (P0)
 
-## M2: Security & Durable Storage (P0)
+- [ ] RW-201 Wire queue claim/lease ownership into runner; heartbeat, fencing generation, compare-and-set transitions and stale-worker rejection. Retain vault lock for filesystem mutations.
+- [ ] RW-202 Define retryable/permanent failures, exponential backoff with jitter, cancellation, dead-letter inspection/retry, bounded history and backup/restore.
+- [ ] RW-203 Add crash recovery protocol for SQLite + artifact + Markdown writes; deterministic paths, atomic replace, reconciliation and idempotency. Test kill points before/after each durable write; no duplicate note or silent loss. Document that external LLM calls cannot guarantee exactly-once billing.
+- [ ] RW-204 Verify migration preserves latest job state, attempts, note paths and original history/archive; rollback, interrupted migration, corrupt input and repeat migration tests.
+- [ ] RW-205 Verify generated-block preservation, malformed/duplicate markers, legacy notes, frontmatter, symlink escape and concurrent external edits; add diff preview, revision backup and rollback where missing.
+- [ ] RW-206 Pair exact extension origins; scoped read/capture/process/admin credentials, rotation/revocation, safe token storage and no secret logging. Reject malformed Host/Origin; explicit insecure mode only for development.
+- [ ] RW-207 Add request deadlines, rate/concurrency limits, safe error payloads and resource caps; audit media/subtitle/image redirects, private-address access and DNS resolution; test SSRF and local path boundaries.
+- [ ] RW-208 Audit MCP tool permissions and destructive operations; default read-only where practical; ensure dashboard/extension/Obsidian auth interoperability.
+- [ ] RW-209 Verify embedding model/content fingerprint invalidation, dimension mismatch, deleted notes, FTS fallback and deterministic hybrid ranking; benchmark 1k/10k notes.
 
-Focus: Close local HTTP attack surfaces, prevent concurrent pipeline corruption, guarantee user-written Obsidian prose is never overwritten, and replace JSONL/JSON queue files with transactional SQLite storage.
+**Gate:** fault-injection suite passes; stale worker cannot commit; no user prose loss; migration is repeatable; unauthorized requests rejected; no secrets in captured logs. Record results and threat model.
 
-- **Local HTTP Server Hardening (`interfaces/http_server.py`, `security/`)**:
-  - Require authentication by default (even on loopback), replace `Access-Control-Allow-Origin: *` with an explicit Origin allowlist, validate `Host` headers against DNS rebinding, add extension pairing, introduce scoped tokens (`read`, `capture`, `process`, `admin`), enforce rate limits and request/timeout bounds, redact secrets from error payloads/logs, and add security regression tests.
-- **Unified Process & Reprocess Locking (`pipeline/runner.py`, `application/`)**:
-  - Route CLI, MCP, and HTTP `process` and `reprocess` calls through a shared application service and vault-level lock so concurrent runs cannot overwrite artifacts, notes, or `_index.md` / `_log.md` or trigger duplicate LLM spend.
-- **Vault User-Content Preservation (`vault/writer.py`)**:
-  - Wrap AI-generated note sections in `<!-- reels-wiki:generated:start -->` and `<!-- reels-wiki:generated:end -->` markers so user-authored Markdown outside the managed block is never overwritten during `reprocess`.
-  - Add note diff preview, local revision history with rollback, and optimistic conflict detection.
-- **SQLite Queue Engine V2 (`storage/`, `ingestion/queue_manager.py`)**:
-  - Write a storage ADR and migrate queue persistence from `inbox/reels-queue.jsonl` + `sources/.reels_index.json` to SQLite (WAL mode, `jobs` table, unique shortcode index, worker leases with expiration, configurable retry policy, dead-letter queue, event history retention, and transactional state transitions).
-  - Provide a lossless JSONL-to-SQLite migration importer and retain JSONL as an export format.
-- **Semantic Index Consistency (`vault/search.py`)**:
-  - Store `embedding_model_id` and content SHA-256 hashes per note, invalidate stale embeddings automatically on model or content changes (removing stale `COALESCE` retention), add batch embedding, and combine SQLite FTS5 + BM25 with vector search via Reciprocal Rank Fusion (RRF).
+## M3 — Real evidence and extraction quality (P0)
 
-**Exit Criteria**: Security regression tests verify Origin/Host/auth enforcement, concurrency tests verify zero corruption across simultaneous `process`/`reprocess` calls, reprocessing preserves arbitrary user Markdown, and existing JSONL queues migrate losslessly to SQLite.
+- [ ] RW-301 Connect VTT/SRT cue parser to actual extraction before flattening; preserve Whisper segment times and frame timestamps. Caption/legacy timestamps remain null when unknown.
+- [ ] RW-302 Validate ranges, duration bounds, unique stable IDs and provenance (provider/model/version, source locator, language, artifact hash). Preserve v1 read/reprocess compatibility and golden fixtures.
+- [ ] RW-303 Implement multimodal fusion that aligns segments, handles overlaps/repeated cues, preserves contradictory evidence and never invents timestamps. Do not discard distinct modality evidence when one modality is already populated.
+- [ ] RW-304 Replace length-only balanced/custom routing with signal-aware policies and explicit stage overrides; record stage decision reasons, partial failures, token/time/cost budgets and actual provider usage.
+- [ ] RW-305 Make registries the actual execution path; typed adapter contracts and contract tests for each provider/platform, capability discovery, deterministic fake adapters and actionable missing dependency errors.
+- [ ] RW-306 Separate network capture from local inference and offline reprocessing; verify offline mode with network blocked and local models preinstalled. Document model downloads and cloud fallback policy.
+- [ ] RW-307 Add explicit local video/audio ingestion with safe file validation and content-based identity; support long YouTube videos and podcasts via chapter/token chunking, overlap and deterministic merge. No silent truncation.
+- [ ] RW-308 Build extraction fixtures for Turkish/English, captions, speech, visual-only, carousel, deleted/private sources, rate limits and malformed media. Add bounded subprocess and temporary file cleanup tests.
 
-## M3: Extraction Engine V2 (P0)
+**Gate:** actual extractor produces timestamped segments for timestamp-capable fixtures; v1 artifacts remain readable; long inputs retain coverage; offline reprocessing makes no network calls. Publish per-mode cost/latency/quality tradeoffs.
 
-Focus: Replace caption-length heuristics with multimodal extraction profiles, attach timestamped evidence to every extracted fact, and support local media and long-form videos.
+## M4 — Knowledge intelligence and evaluation (P1)
 
-- **Multimodal Extraction Policies (`pipeline/extractor.py`, `core/config.py`)**:
-  - Replace caption-length-only branching with explicit extraction modes: `fast` (metadata + caption), `balanced` (signal-aware audio/visual fallback), `deep` (caption + transcript + visual OCR), `offline` (local models only), and `custom` (user-selected stages).
-- **Timestamped Evidence Contract (`core/models.py`, `knowledge/evidence.py`)**:
-  - Introduce `EvidenceSegment` (`id`, `source_type` in `caption|audio|visual`, `start_ms`, `end_ms`, `text`, `confidence`, `language`) and an Evidence Fusion layer that deduplicates and aligns multimodal segments before synthesis.
-- **Provider & Extractor Adapter Contracts (`extractors/`, `providers/`)**:
-  - Separate platform extractors (`instagram`, `youtube`, `tiktok`, `local_media`) and LLM/transcription providers (`groq`, `gemini`, `ollama`) behind typed base interfaces and a central registry.
-- **Local Media & Long-Form Chunking (`extractors/local_media.py`, `pipeline/synthesizer.py`)**:
-  - Ingest local video/audio files directly from disk.
-  - Split long YouTube videos and podcasts by chapter boundaries or token windows before synthesis, merging outputs into linked atomic notes instead of truncating at `max_input_chars`.
-- **Artifact Schema V2 (`core/models.py`, `docs/migration.md`)**:
-  - Design schema v2 for timestamped evidence and provenance while maintaining read/reprocess compatibility with frozen v1 `sources/reels/<shortcode>.json` artifacts.
+Depends on M3 evidence contract.
 
-**Exit Criteria**: Extracted artifacts carry timestamped `EvidenceSegment` entries across caption, audio, and visual stages; long-form videos chunk without silent truncation; and v1 artifacts remain reprocessable.
+- [ ] RW-401 Define versioned KnowledgeSynthesis V2: source summary, claims, concepts, multiple atomic notes, actions, evidence IDs, relationships, quality and review status. Keep v1 SDK compatibility via adapters.
+- [ ] RW-402 Validate citation existence and claim support separately; distinguish source assertion from verified truth, detect contradictions, flag unsupported claims and route low-confidence/sensitive output to review. Never silently publish ungrounded claims.
+- [ ] RW-403 Treat all extracted text as untrusted data; isolate prompts, constrain tool access and output schema, prevent source instructions from controlling vault writes. Test paraphrased/multilingual injections and benign negatives.
+- [ ] RW-404 Concept intelligence: aliases, entity linking, related concepts, near-duplicate candidates, source counts and freshness. User-approved merge/split with backlinks, provenance and undo.
+- [ ] RW-405 Expand 16 seed cases to >=200 licensed/synthetic fixtures across eight categories: tech 40, education 30, visual 25, Turkish 30, English 30, noise 20, injection 15, broken 10. Keep category labels and language orthogonal in metadata; freeze a held-out set.
+- [ ] RW-406 Separate deterministic fixture checks from recorded-provider replay and opt-in live model evaluation. Annotate expected claims, evidence spans, concepts, keep/skip and attacks; version corpus, prompts and baselines. Measure precision/recall/F1, unsupported claims, false positives, citation validity, p50/p95 latency and cost per successful note.
+- [ ] RW-407 Publish reproducible JSON/Markdown scorecards and regression gates. Proposed targets: attribution precision >=95%, claim F1 >=85%, unsupported claims <=3%, noise F1 >=90%, citation validity 100%, zero successful attacks on held-out safety fixtures. Report sample sizes and uncertainty; calibrate after baseline.
 
-## M4: Knowledge Intelligence & Quality (P1)
+**Gate:** multi-note output is traceable to evidence; user approval required for destructive merges; benchmark measures actual model outputs, not just artifact conversion or regex matches.
 
-Focus: Move from single-note summarization to verified, multi-note concept synthesis backed by an automated offline benchmark suite.
+## M5 — Studio and onboarding (P1)
 
-- **Knowledge Synthesis V2 (`core/models.py`, `pipeline/synthesizer.py`)**:
-  - Support multi-note extraction per source video (`KnowledgeSynthesis`: source summary, concepts, claims, multiple `atomic_notes`, action items, evidence citations, relationships, and quality assessment) so a video covering three distinct patterns produces three linked atomic notes plus a source note.
-- **KnowledgeValidator & Trust Controls (`knowledge/validation.py`)**:
-  - Add post-synthesis validation gates: schema validation, evidence coverage check, unsupported claim detection, contradiction flagging against existing vault notes, untrusted-content prompt injection isolation, wikilink validation, quality scoring, and human-review routing for low-confidence or sensitive advice (finance, health, security).
-- **Concept Intelligence Engine (`knowledge/concepts.py`, `vault/search.py`, `interfaces/cli.py`)**:
-  - Expand near-duplicate detection (`reels-sync dedupe [--threshold 0.88] [--dry-run]`) into concept-level consolidation: automatic concept discovery, entity extraction, concept aliases, source counts, freshness tracking, contradiction surfacing, and user-approved note merging.
-- **AI Quality Benchmark Corpus (`benchmarks/`)**:
-  - Build a 200-sample offline evaluation corpus spanning software/tech (40), education (30), visual-heavy videos (25), Turkish content (30), English content (30), ads/low-signal noise (20), prompt-injection payloads (15), and broken/incomplete sources (10).
-  - Track claim precision/recall, evidence attribution accuracy, hallucination rate, noise-filtering precision, tag F1, semantic duplicate F1, and per-video latency/cost.
+- [ ] RW-501 Evolve existing local dashboard into a responsive Studio; navigation for inbox, jobs, library, evidence, review, settings and diagnostics. Keep public landing page separate from private Studio.
+- [ ] RW-502 Job timeline with SSE or bounded polling, stage progress, retry/cancel, partial failure details, cost preview and clear empty/error states. Use authenticated API and safe rendering of untrusted Markdown.
+- [ ] RW-503 Evidence viewer with transcript timestamps, source deep links, generated/user diff, edit/review/approve, duplicate candidates and concept graph.
+- [ ] RW-504 Multi-vault profiles with explicit active vault, isolated queue/index/config, safe switching and backup/export.
+- [ ] RW-505 Built-in watch daemon with single-instance lock, graceful shutdown, service install/start/status/stop and OS-specific documentation.
+- [ ] RW-506 Verify zero-credential demo and quickstart on clean systems; guided provider setup, doctor --json/--fix (safe changes only), copyable diagnostics without secrets. Clearly label canned demo vs real AI inference.
+- [ ] RW-507 Accessibility keyboard navigation, contrast, responsive layouts, browser E2E and offline/error states; avoid mandatory Node runtime for CLI users.
 
-**Exit Criteria**: Multi-note synthesis links every claim to an `EvidenceSegment`, prompt-injection test fixtures are quarantined by `KnowledgeValidator`, and the benchmark suite outputs reproducible scorecards.
+**Gate:** five first-time testers can complete demo without help; target median <=60 seconds after installation, report installation time separately; no credential required for demo. Capture-to-review workflow works across supported clients.
 
-## M5: `reels-wiki Studio` & Zero-Terminal UX (P1)
+## M6 — Ask Your Reels and learning loop (P1)
 
-Focus: Deliver a unified local interface and 60-second onboarding experience so non-CLI Obsidian and Markdown users can install, capture, review, and monitor jobs without editing YAML or OS schedulers.
+Depends on M4 and retrieval integrity in M2.
 
-- **Local Knowledge Dashboard (`apps/dashboard/`, `interfaces/http_server.py`)**:
-  - Mature the local HTTP dashboard into `reels-wiki Studio` behind M2 token auth with views for Overview, Capture Inbox, Live Queue (SSE progress streaming, filtering, bulk retry/reprocess, error traces), Library, Review, Ask AI, Knowledge Graph, Analytics, Integrations, and Settings.
-- **Built-In Watch Daemon & Service Management (`interfaces/cli.py`)**:
-  - Add `reels-sync watch [--interval 30]` for debounced background queue processing without external cron, `launchd`, or `systemd` boilerplate.
-  - Add `reels-sync service install|start|status|uninstall` wrappers for macOS and Linux.
-- **Multi-Vault Profiles & Starter Vault (`core/config.py`, `interfaces/cli.py`)**:
-  - Support named `profiles:` in `config.yaml` selectable via `reels-sync --profile <name>` (per-vault paths, allowed folders, providers, and templates).
-  - Auto-create a standard Markdown starter vault when no Obsidian vault exists so the 3-layer LLM Wiki layout is optional rather than mandatory.
-- **Edge Ingest Front Door (Optional)**:
-  - Ship a lightweight Cloudflare Worker + Postgres (Neon/Supabase) intake template plus `reels-sync pull` so mobile and Apple Shortcuts shares queue 24/7 while the host machine is asleep and pull from a residential IP when awake.
+- [ ] RW-601 Chunk-level index with stable IDs, source/evidence links, model fingerprint, incremental rebuild and metadata filters. Hybrid BM25/vector retrieval with RRF or measured alternative; optional reranker.
+- [ ] RW-602 Citation-grounded answer generation with abstention, conflicting-source presentation, local provider support and token budget. Expose `reels-sync ask` and read-only `ask_knowledge` MCP tool; Studio chat later.
+- [ ] RW-603 Retrieval and answer evaluation: Recall@10 >=90% proposed, MRR/nDCG, citation precision, abstention accuracy, Turkish/English cross-language queries, stale/deleted note tests.
+- [ ] RW-604 Smart review and digest: source diversity, unreviewed concepts, recurring themes and actionable items; evidence links throughout.
+- [ ] RW-605 Optional flashcards, Anki export and spaced repetition after review workflow proves useful; no invented answers or mandatory hosted service.
 
-**Exit Criteria**: A new user can go from install to a generated note in under 60 seconds without manual YAML editing, Studio streams live job updates over SSE behind token auth, and `--profile` isolates multiple vaults cleanly.
+**Gate:** every cited source resolves; unsupported questions abstain; local mode tested without network; user can inspect and export all underlying evidence.
 
-## M6: Ask Your Reels & Active Learning (P1)
+## M7 — Public website, distribution and community (P1/P2)
 
-Focus: Give users a daily reason to query and retain what they saved rather than accumulating an unread archive.
+- [ ] RW-701 Align public website with release capabilities. Hero: save → understand → retrieve; primary CTA demo, secondary install/Chrome. Show real before/after note and evidence. Update canonical, Open Graph image, sitemap, robots, llms.txt and structured metadata.
+- [ ] RW-702 Keep existing pipeline sandbox but explicitly label simulated/fixture data; add interactive evidence/knowledge demo with no credentials, no arbitrary URL fetching and no private vault access.
+- [ ] RW-703 Browser E2E for landing page, mobile, language switch, clipboard, anchors, external links and subpath hosting. Accessibility and performance budgets: proposed Lighthouse >=90 in relevant categories; record actual measurements.
+- [ ] RW-704 Verify Chrome store listing/version, extension permissions, pairing and offline capture queue; Firefox/Edge only after Chrome reliability. Prepare Obsidian Community Plugins submission, review requirements and reproducible plugin build.
+- [ ] RW-705 Publish installation matrix, migration guide, provider/privacy matrix, troubleshooting, benchmark report, changelog, short demo video and example vault. Document which data leaves device for cloud providers.
+- [ ] RW-706 Add contributor starter issues, discussions, governance, security reporting, dependency audit, SBOM and release provenance/attestation where supported.
+- [ ] RW-707 Launch to Obsidian/PKM communities, Show HN and Product Hunt after gates; collect consent-based feedback. Track activation, repeat usage, capture success and time-to-note; do not add invasive telemetry.
+- [ ] RW-708 P2: plugin entry points with capability contracts, graph export (JSON/GraphML), optional remote capture relay with explicit opt-in threat model. Defer until demand is demonstrated.
 
-- **Ask Your Reels (`knowledge/retrieval.py`, `interfaces/cli.py`, `interfaces/mcp_server.py`)**:
-  - Add citation-aware Hybrid RAG (`reels-sync ask "<question>"`, MCP `ask_knowledge` tool, and Studio Ask AI view) combining FTS5 keyword search, vector search, metadata filtering (tags, date range, platform, folder), cross-source synthesis, and local LLM support.
-  - Cite exact source notes and video timestamps in every answer.
-- **Smart Review & Learning System (`vault/digest.py`, `interfaces/cli.py`)**:
-  - Extend `reels-sync review` and `reels-sync digest` with unread capture reminders, automated flashcard generation from atomic notes, spaced repetition scheduling, quiz generation, Anki export, and weekly learning reports.
+**Gate:** published package, website and store links verified; 10 external beta users invited, feedback tracked; no known P0 defects; benchmark and demo reproducible. Stars are a lagging indicator, not a release gate.
 
-**Exit Criteria**: Natural-language queries return source-cited answers across multi-video topics via CLI, MCP, and Studio using either cloud or local Ollama models, and flashcards export cleanly to Anki.
+## Architecture guardrails
 
-## M7: Ecosystem, Extensions & Public Launch (P1/P2)
+Keep a modular monolith. SQLite is the durable job/index store; Markdown remains user-owned and portable. Application services coordinate interfaces; adapters isolate providers; knowledge contracts isolate extraction from synthesis. No Kafka, Kubernetes, mandatory cloud, media archive, anti-bot bypass or speculative microservices. Avoid breaking frozen v1 contracts without migration and deprecation policy. No paywall on security, privacy or data export.
 
-Focus: Distribute `reels-wiki` inside the tools users already live in, open third-party extensibility, and publish verifiable demos and benchmarks.
+## Execution order and definition of done
 
-- **Obsidian Community Plugin Store Submission (`obsidian-plugin/`)**:
-  - Mirror `obsidian-plugin/` into a dedicated public repository (`obsidian-reels-wiki`) with root `versions.json`, publish a bare SemVer tag (`X.Y.Z` without `v` prefix) with standalone `main.js`, `manifest.json`, and `styles.css`, and submit to the Obsidian Community Plugin directory.
-- **Browser Extension Store Parity (`extension/`)**:
-  - Maintain reproducible builds and store submissions for Chrome Web Store, Firefox AMO, and Safari Web Extension with minimum browser permissions and M2 pairing auth.
-- **Python Plugin Entry Points (`pyproject.toml`, `providers/`, `extractors/`)**:
-  - Discover third-party extractors and synthesis providers via `importlib.metadata` entry points (`reels_wiki.extractors`, `reels_wiki.providers`) without modifying core modules.
-- **Vault Knowledge Graph Export (`knowledge/graph.py`, `interfaces/cli.py`)**:
-  - Add `reels-sync graph --format json|mermaid|svg` to export topic clusters, orphan notes, and citation hubs.
-- **Extended Importers & Exporters (P2)**:
-  - Add Podcast/RSS feed ingestion, browser Bookmark HTML import, automatic translation, Notion and Logseq export adapters, and shareable knowledge cards.
-- **README V2 & Website V2 (`README.md`, `site/`)**:
-  - Streamline `README.md` around a 15-second demo GIF, single-command install, before/after note output, privacy model, and published benchmark results.
-  - Add a zero-backend interactive demo on the website (`/demo`) powered by bundled artifacts showing video -> transcript -> atomic notes -> knowledge graph.
+Start with RW-101–105, RW-201–208 and RW-301–303; website accuracy can run in parallel. Then complete M3, establish benchmark baseline, build M4, and ship Studio/RAG on verified contracts. Do not start graph UI or new platforms before evidence integrity.
 
-**Exit Criteria**: Third-party providers register via `entry_points`, `reels-sync graph` exports offline topology maps, the Obsidian plugin is submitted to the Community Store, and the website interactive demo runs without a server.
+Every PR: scoped change, tests (including negative paths), compatibility/migration note, documentation, security/privacy impact, and measurable acceptance evidence. Use feature PRs rather than direct large commits; require CI and review for release-critical changes. Keep test fixtures free of credentials and private media. Record baseline commit, corpus version, provider/model, OS and results. Mark checklist complete only with linked evidence; mark released only after public artifact verification.
 
-## Sprint 1 Engineering Backlog
+## Review sources and limitations
 
-Immediate, self-contained tasks covering `M1` and the foundation of `M2`/`M3`:
+- [PR #8](https://github.com/AtaCanYmc/reels-wiki/pull/8), [PR #14](https://github.com/AtaCanYmc/reels-wiki/pull/14), [PR list](https://github.com/AtaCanYmc/reels-wiki/pulls?q=is%3Apr)
+- [Queue](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/storage/sqlite_queue.py), [runner](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/runner.py), [extractor](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/extractor.py), [evidence](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/knowledge/evidence.py)
+- [HTTP](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/interfaces/http_server.py), [benchmark](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/benchmarks/run_benchmark.py), [website source](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/site/index.html), [CI](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/.github/workflows/ci.yml)
 
-| ID | Priority | Status | Task | Milestone |
-| :--- | :--- | :--- | :--- | :--- |
-| `RW-001` | P0 | Done | Repository rename migration (`reels-secretary` -> `reels-wiki`) | M1 |
-| `RW-002` | P0 | Done | Release version parity validation across all manifests and docs | M1 |
-| `RW-003` | P0 | Done | Clean installation smoke tests in CI | M1 |
-| `RW-004` | P1 | Done | Split optional provider and feature dependencies in `pyproject.toml` | M1 |
-| `RW-005` | P1 | Done | Expand CI matrix to macOS and Windows | M1 |
-| `RW-006` | P0 | Done | HTTP authentication hardening (default-on auth, loopback session token) | M2 |
-| `RW-007` | P0 | Done | CORS Origin allowlist and Host header validation (DNS rebinding) | M2 |
-| `RW-008` | P0 | Done | Secret and sensitive error redaction across logs and HTTP responses | M2 |
-| `RW-009` | P0 | Done | Shared vault lock and concurrency tests for `process` and `reprocess` | M2 |
-| `RW-010` | P0 | Done | Vault user-content preservation via managed generated-content blocks | M2 |
-| `RW-011` | P0 | Done | SQLite Queue Engine V2 Architecture Decision Record (ADR) | M2 |
-| `RW-012` | P0 | Done | SQLite queue engine and lossless JSONL migration implementation | M2 |
-| `RW-013` | P0 | Done | Crash recovery and lease expiration regression tests | M2 |
-| `RW-014` | P1 | Done | Embedding cache invalidation (`model_id` + SHA-256 hash) | M2 |
-| `RW-015` | P1 | Done | Zero-credential `reels-sync demo` command | M1 |
-| `RW-016` | P1 | Done | README quickstart redesign | M7 |
-| `RW-017` | P1 | Done | Artifact schema V2 design (backward-compatible with v1) | M3 |
-| `RW-018` | P1 | Done | Extraction and synthesis benchmark corpus scaffold | M4 |
-| `RW-019` | P1 | Done | Timestamped `EvidenceSegment` data contract | M3 |
-| `RW-020` | P1 | Done | Provider and extractor base interface contract | M3 |
-
-## Target Quality & Product Benchmarks (Goals)
-
-These are target engineering goals to be measured and verified in the M4 benchmark harness and CI, not current production measurements:
-
-| Metric | Target Goal |
-| :--- | :--- |
-| Time to first generated note (new user) | <= 60 seconds |
-| Offline `reels-sync demo` success rate | >= 99% |
-| Processing success on reachable media sources | >= 95% |
-| Data loss from duplicate or concurrent jobs | 0 |
-| Unsupported AI claim rate (benchmark corpus) | < 5% |
-| Test coverage on critical pipeline/storage/security modules | >= 90% |
-| Keyword search latency (p95 on 10,000 notes) | < 200 ms |
-
-## Non-Goals
-
-To keep `reels-wiki` predictable, local-first, and maintainable, the project explicitly avoids:
-
-- **Hosted SaaS Backend**: Processing, API keys, and vault state remain on the user's machine.
-- **Microservices or Kubernetes**: A modular monolith with local SQLite and background workers is the target architecture.
-- **Mandatory External Graph Databases (Neo4j)**: SQLite and Markdown wikilinks cover local graph needs without external database ops.
-- **Instagram Anti-Bot Bypass**: The pipeline relies on standard `yt-dlp` sessions and user-supplied browser cookies rather than automated login or CAPTCHA solving.
-- **Media Archival in Obsidian**: Video and audio files stay in temporary directories and are never copied into the Obsidian vault; only structured JSON artifacts and Markdown notes persist.
-- **Custom LLM Training**: Rely on interchangeable cloud and local models rather than training bespoke weights.
-- **Multi-Agent AI Orchestration**: Deterministic extraction and validation pipelines are preferred over autonomous multi-agent loops for reliability and cost predictability.
-- **20+ Social Platform Sprawl**: Prioritize extraction fidelity on core video/audio sources over shallow support for dozens of brittle platforms.
-- **Native iOS/Android Apps (Near-Term)**: Existing mobile capture channels (Telegram bot, Apple Shortcuts, Edge Ingest Front Door) cover mobile intake without maintaining native mobile codebases.
-- **Paywalling Security or Data Portability**: Core local processing, security hardening, and full access to user data remain free and open-source under MIT.
+Static review only; live website and PyPI could not be fetched. No local tests, exploit reproduction, live provider benchmarks, store verification or repository mutations were performed. Pending tasks include verification of existing implementations, not claims that all listed capabilities are absent.
