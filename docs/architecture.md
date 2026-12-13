@@ -28,6 +28,7 @@
 - **Shared Process & Reprocess Lock**: Both `process` and `reprocess` acquire `inbox/.reels-process.lock` so concurrent CLI, MCP, and HTTP runs cannot corrupt artifacts, queue state, or vault notes.
 - **User-Content Preservation**: Generated note bodies are wrapped in `<!-- reels-wiki:generated:start -->` and `<!-- reels-wiki:generated:end -->` markers. Human-authored Markdown outside those markers is preserved verbatim across `reprocess` runs.
 - **Local HTTP Security**: `reels-sync serve` enforces token authentication by default (auto-generating a loopback session token when `REELS_WIKI_HTTP_TOKEN` is unset), validates `Host` headers against DNS rebinding, enforces an explicit `Origin` allowlist, and redacts secrets from error payloads.
+- **Multimodal Evidence & Plugin Contracts**: `extract_reel()` honors `extraction.mode` (`fast`, `balanced`, `deep`, `offline`, `custom`) and populates timestamped `EvidenceSegment` entries via `reels_wiki.knowledge.fuse_evidence()`. Pluggable `BaseExtractor` (`reels_wiki.extractors`) and `BaseProvider` (`reels_wiki.providers`) registries decouple media sources and LLM backends.
 
 ## Examples
 

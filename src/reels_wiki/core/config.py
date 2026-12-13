@@ -21,6 +21,7 @@ class ConfigError(RuntimeError):
 class ExtractionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    mode: Literal["fast", "balanced", "deep", "offline", "custom"] = "balanced"
     min_caption_chars: int = Field(150, ge=0)
     min_transcript_chars: int = Field(40, ge=0)
     enable_whisper_fallback: bool = True

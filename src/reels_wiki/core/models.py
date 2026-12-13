@@ -7,8 +7,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ARTIFACT_SCHEMA_VERSION = 1
+ARTIFACT_SCHEMA_V2 = 2
 QUEUE_SCHEMA_VERSION = 1
 QueueStatus = Literal["pending", "processing", "processed", "skipped", "failed", "dead_letter"]
+EvidenceSourceType = Literal["caption", "audio", "visual"]
+ExtractionMode = Literal["fast", "balanced", "deep", "offline", "custom"]
 
 
 def utcnow_iso() -> str:
@@ -44,6 +47,33 @@ class SynthesisMetrics(BaseModel):
     retries: int = 0
 
 
+class EvidenceSegment(BaseModel):
+    """Timestamped multimodal evidence unit extracted from caption, audio, or visual frames."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    source_type: EvidenceSourceType
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
+    text: str
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    language: str | None = None
+
+    def format_timestamp(self) -> str | None:
+        if self.start_ms is None:
+            return None
+
+        def _fmt(ms: int) -> str:
+            total_s = max(ms, 0) // 1000
+            mins, secs = divmod(total_s, 60)
+            return f"{mins:02d}:{secs:02d}"
+
+        if self.end_ms is not None and self.end_ms >= self.start_ms:
+            return f"{_fmt(self.start_ms)} - {_fmt(self.end_ms)}"
+        return _fmt(self.start_ms)
+
+
 class RawReelArtifact(BaseModel):
     """Everything extracted for a reel; stored at ``sources/reels/<shortcode>.json``."""
 
@@ -52,6 +82,8 @@ class RawReelArtifact(BaseModel):
     schema_version: int = ARTIFACT_SCHEMA_VERSION
     shortcode: str
     url: str
+    platform: str | None = None
+    extraction_mode: ExtractionMode = "balanced"
     creator: str | None = None
     title: str | None = None
     caption: str = ""
@@ -61,6 +93,7 @@ class RawReelArtifact(BaseModel):
     transcript: str = ""
     transcript_source: str = "none"  # none | subtitles | groq | faster-whisper
     visual_notes: str = ""
+    evidence: list[EvidenceSegment] = Field(default_factory=list)
     steps_used: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     synthesis_metrics: SynthesisMetrics | None = None
@@ -68,7 +101,10 @@ class RawReelArtifact(BaseModel):
 
     def has_content(self) -> bool:
         return bool(
-            (self.caption or "").strip() or (self.transcript or "").strip() or (self.visual_notes or "").strip()
+            (self.caption or "").strip()
+            or (self.transcript or "").strip()
+            or (self.visual_notes or "").strip()
+            or any(seg.text.strip() for seg in self.evidence)
         )
 
 

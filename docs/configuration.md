@@ -35,6 +35,15 @@ Set `template_path` in `config.yaml` to render custom Markdown bodies via a sand
 
 The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Instagram, YouTube Shorts, and TikTok URLs from `TELEGRAM_ALLOWED_CHAT_ID` with `source="telegram"`. Messages from any other chat ID are ignored. It does not trigger `process`.
 
+## Extraction Policy (`extraction:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `mode` | `balanced` | Multimodal extraction mode: `fast` (metadata/caption only), `balanced` (cost-aware waterfall), `deep` (caption + audio + visual regardless of caption length), `offline` (local Whisper only, no cloud vision), or `custom` |
+| `whisper_provider` | `groq` | Audio transcription backend: `groq` or `local` (`faster-whisper`) |
+| `enable_whisper_fallback` | `true` | Enable audio transcription stage |
+| `enable_vision_fallback` | `true` | Enable frame OCR/vision stage |
+
 ## Synthesis Providers (`synthesis:`)
 
 | Key | Default | Description |

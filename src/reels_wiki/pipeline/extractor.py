@@ -16,6 +16,7 @@ import httpx
 from ..core.config import Config, ConfigError, ExtractionConfig
 from ..core.models import RawReelArtifact
 from ..core.utils import atomic_write_text
+from ..knowledge.evidence import fuse_evidence
 from ..prompts import render_prompt
 
 GROQ_MAX_BYTES = 24 * 1024 * 1024
@@ -301,10 +302,21 @@ def _vision_notes(
     return _vision_notes_from_frames(frames, cfg)
 
 
+def _infer_platform(shortcode: str) -> str:
+    if shortcode.startswith("yt_"):
+        return "youtube"
+    if shortcode.startswith("tt_"):
+        return "tiktok"
+    if shortcode.startswith("local_"):
+        return "local"
+    return "instagram"
+
+
 # ---------------------------------------------------------------------- public API
 def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
-    """Run the cost-aware waterfall and return a :class:`RawReelArtifact` (not yet persisted)."""
+    """Run multimodal extraction according to ``cfg.extraction.mode`` and return a :class:`RawReelArtifact`."""
     ecfg = cfg.extraction
+    mode = ecfg.mode
 
     # Step 1: metadata & caption (free, no media download)
     info = _fetch_metadata(url, ecfg)
@@ -312,6 +324,8 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     art = RawReelArtifact(
         shortcode=shortcode,
         url=url,
+        platform=_infer_platform(shortcode),
+        extraction_mode=mode,
         creator=info.get("uploader") or info.get("channel") or info.get("uploader_id"),
         title=info.get("title"),
         caption=caption,
@@ -325,8 +339,23 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         art.transcript, art.transcript_source = subs, "subtitles"
         art.steps_used.append("subtitles")
 
-    # Step 2: audio transcript when the caption is thin and no usable subtitles exist
-    if len(caption) < ecfg.min_caption_chars and len(art.transcript) < ecfg.min_caption_chars and ecfg.enable_whisper_fallback:
+    # Step 2: audio transcript policy
+    want_audio = False
+    if ecfg.enable_whisper_fallback:
+        if mode == "fast":
+            want_audio = False
+        elif mode == "deep":
+            want_audio = not bool(art.transcript)
+        elif mode == "offline":
+            want_audio = (
+                ecfg.whisper_provider == "local"
+                and len(caption) < ecfg.min_caption_chars
+                and len(art.transcript) < ecfg.min_caption_chars
+            )
+        else:  # balanced | custom
+            want_audio = len(caption) < ecfg.min_caption_chars and len(art.transcript) < ecfg.min_caption_chars
+
+    if want_audio:
         try:
             with tempfile.TemporaryDirectory(prefix="reels-audio-") as tmp:
                 text, source = _transcribe(url, Path(tmp), cfg)
@@ -338,9 +367,17 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         except Exception as exc:  # noqa: BLE001 - degrade gracefully, keep going to step 3
             art.warnings.append(f"audio transcription failed: {type(exc).__name__}: {str(exc)[:200]}")
 
-    # Step 3: frame OCR/VLM when neither caption nor transcript carries enough text
-    if (len(caption) < ecfg.min_caption_chars and len(art.transcript) < ecfg.min_transcript_chars
-            and ecfg.enable_vision_fallback):
+    # Step 3: frame OCR/VLM policy
+    want_vision = False
+    if ecfg.enable_vision_fallback:
+        if mode in ("fast", "offline"):
+            want_vision = False
+        elif mode == "deep":
+            want_vision = True
+        else:  # balanced | custom
+            want_vision = len(caption) < ecfg.min_caption_chars and len(art.transcript) < ecfg.min_transcript_chars
+
+    if want_vision:
         image_urls = _extract_image_urls(info, ecfg.vision_frames)
         try:
             with tempfile.TemporaryDirectory(prefix="reels-video-") as tmp:
@@ -351,4 +388,5 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         except Exception as exc:  # noqa: BLE001
             art.warnings.append(f"vision fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
 
+    art.evidence = fuse_evidence(art)
     return art
