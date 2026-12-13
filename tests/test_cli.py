@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -224,7 +225,8 @@ def test_cli_init_creates_config_and_env(tmp_path: Path, monkeypatch: pytest.Mon
     assert rc == 0
     assert cfg_path.is_file()
     assert env_path.is_file()
-    assert (env_path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (env_path.stat().st_mode & 0o777) == 0o600
     cfg = load_config(path=cfg_path)
     assert cfg.vault_path == vault.resolve()
     assert cfg.allowed_folders == ["ideas", "tools"]
