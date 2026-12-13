@@ -19,6 +19,7 @@ Technical reference and operational guides for `reels-wiki`.
 | [Migration Policy](migration.md) | Frozen v1 schemas, deprecation policy, upgrade steps, and queue/index recovery |
 | [ADR-001: SQLite Queue V2](adr/adr-001-sqlite-queue-v2.md) | SQLite WAL queue schema, worker leases, dead-letter policy, and JSONL migration |
 | [ADR-002: Artifact Schema V2](adr/adr-002-artifact-schema-v2.md) | Timestamped `EvidenceSegment` contract, multimodal extraction modes, and extractor/provider interfaces |
+| [AI Benchmark Corpus](../benchmarks/README.md) | Offline 8-category extraction, evidence coverage, and prompt-injection benchmark scaffold |
 | [Example Walkthrough](example-walkthrough.md) | Real Instagram Reel, YouTube Shorts, and TikTok extraction traces (`Df44o7WhunQ`, `Df2jr_RN9gb`, `DdYn6ekug5W`, `DgNTHLDg9X5`, `yt_VpW4T7e34EI`, `tt_7684682826159049991`) |
 | [Troubleshooting Guide](troubleshooting.md) | Diagnostics (`reels-sync doctor`), cookie expiration, `yt-dlp` updates, and lock recovery |
 

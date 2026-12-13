@@ -171,9 +171,9 @@ Immediate, self-contained tasks covering `M1` and the foundation of `M2`/`M3`:
 | `RW-013` | P0 | Done | Crash recovery and lease expiration regression tests | M2 |
 | `RW-014` | P1 | Done | Embedding cache invalidation (`model_id` + SHA-256 hash) | M2 |
 | `RW-015` | P1 | Done | Zero-credential `reels-sync demo` command | M1 |
-| `RW-016` | P1 | Planned | README quickstart redesign | M7 |
+| `RW-016` | P1 | Done | README quickstart redesign | M7 |
 | `RW-017` | P1 | Done | Artifact schema V2 design (backward-compatible with v1) | M3 |
-| `RW-018` | P1 | Planned | Extraction and synthesis benchmark corpus scaffold | M4 |
+| `RW-018` | P1 | Done | Extraction and synthesis benchmark corpus scaffold | M4 |
 | `RW-019` | P1 | Done | Timestamped `EvidenceSegment` data contract | M3 |
 | `RW-020` | P1 | Done | Provider and extractor base interface contract | M3 |
 

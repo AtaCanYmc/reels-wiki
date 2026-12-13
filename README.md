@@ -5,27 +5,66 @@
 # reels-wiki
 
 [![CI](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/ci.yml/badge.svg)](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/ci.yml)
-[![Release Please](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/release-please.yml/badge.svg)](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/release-please.yml)
-[![GitHub Pages](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/pages.yml/badge.svg)](https://github.com/AtaCanYmc/reels-wiki/actions/workflows/pages.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/AtaCanYmc/reels-wiki?logo=github)](https://github.com/AtaCanYmc/reels-wiki/releases)
 [![PyPI](https://img.shields.io/pypi/v/reels-wiki?logo=pypi&logoColor=white)](https://pypi.org/project/reels-wiki/)
-[![PyPI Downloads](https://img.shields.io/pypi/dm/reels-wiki?logo=pypi&logoColor=white)](https://pypi.org/project/reels-wiki/)
-[![Homebrew](https://img.shields.io/badge/homebrew-AtaCanYmc%2Ftap-FBB040?logo=homebrew&logoColor=white)](https://github.com/AtaCanYmc/homebrew-tap)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/github/license/AtaCanYmc/reels-wiki)](LICENSE)
-
 [![Website](https://img.shields.io/badge/website-atacanymc.github.io-0A66C2?logo=githubpages&logoColor=white)](https://atacanymc.github.io/reels-wiki/)
-[![Obsidian Plugin](https://img.shields.io/badge/obsidian-plugin-7C3AED?logo=obsidian&logoColor=white)](obsidian-plugin/README.md)
-[![Browser Extension](https://img.shields.io/badge/extension-Chrome%20%7C%20Firefox%20%7C%20Safari-4285F4?logo=googlechrome&logoColor=white)](docs/shortcuts-and-extension.md)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-reels--wiki%20Capture-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc)
-[![MCP Server](https://img.shields.io/badge/MCP-server-111827?logo=modelcontextprotocol&logoColor=white)](docs/cli-and-mcp.md)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](pyproject.toml)
-[![Checked with mypy](https://img.shields.io/badge/type--checked-mypy-2A6DB2)](pyproject.toml)
-[![Bruno API Tests](https://img.shields.io/badge/API%20tests-Bruno-F4AA41)](bruno/bruno.json)
 
-Local-first pipeline that converts saved Instagram Reels into atomic Markdown notes inside an existing 3-layer Obsidian LLM Wiki vault without duplicates.
+Turn saved Instagram Reels, TikToks, and YouTube Shorts into searchable, connected, evidence-backed Markdown notes. Local-first, open-source, and built for Obsidian.
 
-Available interfaces: Python SDK (`reels_wiki`), CLI (`reels-sync`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), local HTTP ingest (`reels-sync serve` for Shortcuts & browser extensions), and Agent Skill (`SKILL.md`).
+Available interfaces: CLI (`reels-sync`), Python SDK (`reels_wiki`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), local HTTP server & dashboard (`reels-sync serve`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
+
+## Quick Start (60 Seconds)
+
+Try the full pipeline offline with zero API keys or Instagram credentials:
+
+```bash
+pip install reels-wiki
+reels-sync demo
+```
+
+`reels-sync demo` creates a starter vault (`./reels-wiki-demo-vault`), writes a sample artifact, and generates your first atomic Markdown note with `_index.md` and `_log.md`.
+
+### Optional Provider Extras
+
+Install only the backends you need:
+
+| Command | Adds |
+| :--- | :--- |
+| `pip install "reels-wiki[groq]"` | Groq Whisper transcription + Groq LLM synthesis |
+| `pip install "reels-wiki[gemini]"` | Gemini Vision OCR + Gemini LLM synthesis |
+| `pip install "reels-wiki[local]"` | Offline `faster-whisper` audio transcription |
+| `pip install "reels-wiki[semantic]"` | Local `fastembed` semantic search embeddings |
+| `pip install "reels-wiki[mcp]"` | Model Context Protocol server (`reels-wiki-mcp`) |
+| `pip install "reels-wiki[all]"` | All optional providers and features |
+
+### Before / After
+
+Input: a saved Reel URL (`https://www.instagram.com/reel/DEMO0000001/`).
+Output: `ideas/redis-cache-stampede-prevention.md` inside your vault:
+
+```markdown
+---
+title: Redis Cache Stampede Prevention
+source_url: https://www.instagram.com/reel/DEMO0000001/
+shortcode: DEMO0000001
+status: inbox
+tags: [redis, caching, backend]
+---
+<!-- reels-wiki:generated:start -->
+## Core Insight
+Prevent cache stampedes on hot keys by pairing randomized TTL jitter with single-flight locking.
+<!-- reels-wiki:generated:end -->
+
+## My Notes
+Your personal notes outside the generated markers are never overwritten on reprocess.
+```
+
+### Local-First vs. Offline
+
+- **Local-first**: Your SQLite queue (`sources/.reels_queue.sqlite`), extracted JSON artifacts, search index, and Obsidian Markdown vault stay on your device. No hosted backend is used.
+- **Offline**: Reprocessing stored artifacts (`reels-sync reprocess`), local transcription (`faster-whisper`), and local LLM synthesis (`ollama`) run completely offline. Fetching new social media URLs requires network access.
 
 ## Demo
 
@@ -426,6 +465,9 @@ Tests run offline via `make test` (`pytest`) without making network or LLM API c
 - [Search, Curation & Digests](docs/search-and-curation.md)
 - [Configuration Reference](docs/configuration.md)
 - [Migration Policy](docs/migration.md)
+- [ADR-001: SQLite Queue V2](docs/adr/adr-001-sqlite-queue-v2.md)
+- [ADR-002: Artifact Schema V2](docs/adr/adr-002-artifact-schema-v2.md)
+- [AI Benchmark Corpus](benchmarks/README.md)
 - [Providers Guide](docs/providers.md)
 - [Troubleshooting Guide](docs/troubleshooting.md)
 - [Contributing Guide](CONTRIBUTING.md)
