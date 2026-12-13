@@ -14,13 +14,16 @@ from dotenv import load_dotenv
 from rich.prompt import Confirm, Prompt
 
 from ..core.config import Config, load_config
+from ..core.models import AtomicNoteSynthesis, RawReelArtifact
 from ..core.utils import atomic_write_text
 from ..ingestion.ig_export import import_ig_export
-from ..ingestion.queue_manager import enqueue, queue_stats
+from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
+from ..pipeline.extractor import save_artifact
 from ..pipeline.runner import process_queue, reprocess
+from ..vault.context import VaultContext
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
-from ..vault.writer import apply_review_action, list_inbox_notes
+from ..vault.writer import apply_review_action, list_inbox_notes, write_synthesis
 from .cli_ui import (
     get_console,
     make_progress_callback,
@@ -84,6 +87,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # demo
+    p_demo = subparsers.add_parser(
+        "demo",
+        help="Run a zero-credential offline demo against a bundled sample Reel artifact.",
+    )
+    p_demo.add_argument(
+        "--vault",
+        type=Path,
+        default=None,
+        dest="demo_vault",
+        help="Target demo vault directory (default: ./reels-wiki-demo-vault).",
+    )
 
     # ingest
     p_ingest = subparsers.add_parser("ingest", help="Enqueue a single Instagram Reel/post URL.")
@@ -403,12 +419,78 @@ def run_init(
     }
 
 
+def run_demo(vault: Path | None = None) -> dict[str, Any]:
+    """Run a zero-credential offline demo creating a sample artifact, note, index, and log."""
+    vault_dir = (vault or (Path.cwd() / "reels-wiki-demo-vault")).expanduser().resolve()
+    (vault_dir / "ideas").mkdir(parents=True, exist_ok=True)
+    queue = QueueManager(vault_dir)
+    queue._ensure_dirs()
+
+    sc = "DEMO0000001"
+    url = f"https://www.instagram.com/reel/{sc}/"
+    queue.enqueue(url, source="demo")
+
+    artifact = RawReelArtifact(
+        shortcode=sc,
+        url=url,
+        creator="reels_wiki_demo",
+        caption="Redis cache stampede prevention: combine probabilistic early expiration with per-key locking.",
+        transcript=(
+            "When a hot cache key expires, hundreds of concurrent requests can hit your database at once. "
+            "Use single-flight locking or jittered TTLs so only one worker recomputes the value."
+        ),
+        transcript_source="demo",
+        steps_used=["metadata", "demo"],
+    )
+    art_path = save_artifact(vault_dir, artifact)
+
+    syn = AtomicNoteSynthesis(
+        should_keep=True,
+        target_folder="ideas",
+        slug="redis-cache-stampede-prevention",
+        title="Redis Cache Stampede Prevention",
+        tags=["redis", "caching", "backend"],
+        for_future_agent=[
+            "Hot cache key expiration can trigger thundering-herd database load.",
+            "Mitigate with per-key single-flight locks or randomized TTL jitter.",
+        ],
+        core_insight=(
+            "Prevent cache stampedes on hot keys by pairing randomized TTL jitter with single-flight locking "
+            "so only one request recomputes an expired entry."
+        ),
+        actionable_next_step="Add TTL jitter and a per-key mutex around the highest-traffic cache lookup.",
+        related_wikilinks=[],
+    )
+    ctx = VaultContext.load(vault_dir, allowed_override=["ideas"], default_folder="ideas")
+    result = write_synthesis(queue, ctx, artifact, syn)
+    return {
+        "status": result["status"],
+        "shortcode": sc,
+        "vault_path": str(vault_dir),
+        "artifact_path": art_path.relative_to(vault_dir).as_posix(),
+        "note_path": result.get("note_path"),
+        "index_updated": result.get("index_updated", False),
+        "unchanged": result.get("unchanged", False),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     _configure_logging(verbose=args.verbose, json_mode=args.json_output)
 
     try:
+        if args.command == "demo":
+            target_vault = args.demo_vault or args.vault
+            demo_res = run_demo(vault=target_vault)
+            if args.json_output:
+                _emit_json(demo_res)
+            else:
+                con = get_console()
+                con.print(f"[green]Demo note ready:[/green] {demo_res['vault_path']}/{demo_res['note_path']}")
+                con.print(f"[dim]Artifact: {demo_res['artifact_path']} | Status: {demo_res['status']}[/dim]")
+            return 0
+
         if args.command == "init":
             cfg_path = args.config.expanduser() if args.config else Path.cwd() / "config.yaml"
             env_path = args.env_path.expanduser() if args.env_path else cfg_path.parent / ".env"

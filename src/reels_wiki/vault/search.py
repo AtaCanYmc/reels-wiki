@@ -1,6 +1,7 @@
 """Local hybrid keyword + optional embedding search indexed in ``sources/.embeddings.sqlite``."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -114,6 +115,48 @@ def _snippet(content: str, query: str) -> str:
     return " ".join(content[:180].split())
 
 
+def _ensure_schema(conn: sqlite3.Connection) -> bool:
+    """Ensure ``notes`` table (with cache-invalidation columns) and optional FTS5 table exist."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS notes ("
+        "path TEXT PRIMARY KEY, mtime REAL NOT NULL, title TEXT NOT NULL, "
+        "content TEXT NOT NULL, embedding TEXT, content_hash TEXT, embed_backend TEXT, embed_model TEXT)"
+    )
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+    for col in ("content_hash", "embed_backend", "embed_model"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE notes ADD COLUMN {col} TEXT")
+
+    try:
+        conn.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(path UNINDEXED, title, content)"
+        )
+        return True
+    except sqlite3.OperationalError:
+        return False
+
+
+def _fts5_scores(conn: sqlite3.Connection, query: str) -> dict[str, float]:
+    tokens = [t for t in re.split(r"\W+", query.strip()) if len(t) > 1]
+    if not tokens:
+        return {}
+    fts_query = " OR ".join(f'"{t}"' for t in tokens)
+    try:
+        rows = conn.execute(
+            "SELECT path, bm25(notes_fts) AS rank FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rank LIMIT 200",
+            (fts_query,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    if not rows:
+        return {}
+    # Convert BM25 rank order into normalized [0, 1] scores (higher is better)
+    scores: dict[str, float] = {}
+    for idx, (rel, _bm25) in enumerate(rows):
+        scores[str(rel)] = 1.0 / (1.0 + idx * 0.15)
+    return scores
+
+
 def index_vault(
     vault: Path,
     *,
@@ -122,7 +165,7 @@ def index_vault(
     embed_model: str = "nomic-embed-text",
     reindex: bool = False,
 ) -> dict[str, Any]:
-    """Sync vault Markdown notes into ``sources/.embeddings.sqlite``."""
+    """Sync vault Markdown notes into ``sources/.embeddings.sqlite`` with model/content invalidation."""
     root = Path(vault).expanduser().resolve()
     db_path = root / INDEX_DB_REL
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -130,37 +173,83 @@ def index_vault(
 
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS notes ("
-            "path TEXT PRIMARY KEY, mtime REAL NOT NULL, title TEXT NOT NULL, "
-            "content TEXT NOT NULL, embedding TEXT)"
-        )
-        existing = {row[0]: (row[1], row[2]) for row in conn.execute("SELECT path, mtime, embedding FROM notes")}
+        fts_enabled = _ensure_schema(conn)
+        existing = {
+            row[0]: (row[1], row[2], row[3], row[4], row[5])
+            for row in conn.execute(
+                "SELECT path, mtime, embedding, content_hash, embed_backend, embed_model FROM notes"
+            )
+        }
         current_paths = {n[0] for n in disk_notes}
         for stale in set(existing) - current_paths:
             conn.execute("DELETE FROM notes WHERE path = ?", (stale,))
+            if fts_enabled:
+                conn.execute("DELETE FROM notes_fts WHERE path = ?", (stale,))
 
         embedded = 0
+        invalidated = 0
         for rel, mtime, title, text in disk_notes:
+            content_hash = hashlib.sha256(f"{title}\n{text}".encode("utf-8")).hexdigest()
             prev = existing.get(rel)
-            changed = prev is None or abs(prev[0] - mtime) > 1e-6 or reindex
-            emb_json = prev[1] if (prev and not changed) else None
-            if backend != "none" and (changed or emb_json is None):
-                vec = embed_text(f"{title}\n{text}", backend=backend, ollama_url=ollama_url, model=embed_model)
-                if vec is not None:
-                    emb_json = json.dumps(vec)
-                    embedded += 1
-            if changed or (emb_json is not None and (prev is None or prev[1] is None)):
+            content_changed = prev is None or prev[2] != content_hash or abs(prev[0] - mtime) > 1e-6 or reindex
+            model_changed = (
+                backend != "none"
+                and prev is not None
+                and prev[1] is not None
+                and (prev[3] != backend or prev[4] != embed_model)
+            )
+            needs_update = content_changed or model_changed
+
+            if not needs_update and prev is not None:
+                emb_json: str | None = prev[1]
+                stored_backend: str | None = prev[3]
+                stored_model: str | None = prev[4]
+                if backend != "none" and emb_json is None:
+                    vec = embed_text(f"{title}\n{text}", backend=backend, ollama_url=ollama_url, model=embed_model)
+                    if vec is not None:
+                        emb_json = json.dumps(vec)
+                        stored_backend = backend
+                        stored_model = embed_model
+                        embedded += 1
+                        needs_update = True
+            else:
+                if model_changed or (content_changed and prev is not None and prev[1] is not None):
+                    invalidated += 1
+                emb_json = None
+                stored_backend = None
+                stored_model = None
+                if backend != "none":
+                    vec = embed_text(f"{title}\n{text}", backend=backend, ollama_url=ollama_url, model=embed_model)
+                    if vec is not None:
+                        emb_json = json.dumps(vec)
+                        stored_backend = backend
+                        stored_model = embed_model
+                        embedded += 1
+
+            if needs_update:
                 conn.execute(
-                    "INSERT INTO notes (path, mtime, title, content, embedding) VALUES (?, ?, ?, ?, ?) "
+                    "INSERT INTO notes (path, mtime, title, content, embedding, content_hash, embed_backend, embed_model) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime, title=excluded.title, "
-                    "content=excluded.content, embedding=COALESCE(excluded.embedding, notes.embedding)",
-                    (rel, mtime, title, text, emb_json),
+                    "content=excluded.content, embedding=excluded.embedding, content_hash=excluded.content_hash, "
+                    "embed_backend=excluded.embed_backend, embed_model=excluded.embed_model",
+                    (rel, mtime, title, text, emb_json, content_hash, stored_backend, stored_model),
                 )
+                if fts_enabled:
+                    conn.execute("DELETE FROM notes_fts WHERE path = ?", (rel,))
+                    conn.execute(
+                        "INSERT INTO notes_fts (path, title, content) VALUES (?, ?, ?)",
+                        (rel, title, text),
+                    )
         conn.commit()
     finally:
         conn.close()
-    return {"db_path": str(db_path), "total_notes": len(disk_notes), "embedded": embedded}
+    return {
+        "db_path": str(db_path),
+        "total_notes": len(disk_notes),
+        "embedded": embedded,
+        "invalidated": invalidated,
+    }
 
 
 def search_vault(
@@ -173,7 +262,7 @@ def search_vault(
     embed_model: str = "nomic-embed-text",
     reindex: bool = False,
 ) -> dict[str, Any]:
-    """Search Markdown notes with hybrid keyword + optional cosine similarity ranking."""
+    """Search Markdown notes with hybrid FTS5/keyword + optional cosine similarity ranking."""
     root = Path(vault).expanduser().resolve()
     needle = query.strip()
     if not needle or not root.is_dir():
@@ -184,15 +273,16 @@ def search_vault(
 
     conn = sqlite3.connect(root / INDEX_DB_REL)
     try:
-        rows = conn.execute("SELECT path, title, content, embedding FROM notes").fetchall()
+        rows = conn.execute("SELECT path, title, content, embedding, embed_backend, embed_model FROM notes").fetchall()
+        fts_map = _fts5_scores(conn, needle)
     finally:
         conn.close()
 
     scored: list[dict[str, Any]] = []
-    for rel, title, content, emb_raw in rows:
-        kw = _keyword_score(needle, title, content)
+    for rel, title, content, emb_raw, row_backend, row_model in rows:
+        kw = max(_keyword_score(needle, title, content), 0.65 * fts_map.get(rel, 0.0))
         vec_score = 0.0
-        if q_vec is not None and emb_raw:
+        if q_vec is not None and emb_raw and row_backend == backend and row_model == embed_model:
             try:
                 vec_score = max(0.0, _cosine_similarity(q_vec, json.loads(emb_raw)))
             except (ValueError, TypeError):

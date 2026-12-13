@@ -19,9 +19,11 @@ Run the server locally on loopback (`127.0.0.1:8765`):
 reels-sync serve
 ```
 
+By default, `reels-sync serve` enforces authentication even on loopback: if `REELS_WIKI_HTTP_TOKEN` is unset, it generates an ephemeral session token and prints it at startup. All requests are also validated against loopback `Host` headers (DNS rebinding protection) and an explicit `Origin` allowlist (`127.0.0.1`, `localhost`, browser extensions, and `app://obsidian.md`) instead of wildcard CORS.
+
 ### LAN / Tailscale Access (Required for iPhone Share Sheet)
 
-When binding to a non-loopback address (for example `0.0.0.0` over Tailscale or home LAN), `reels-sync serve` requires `REELS_WIKI_HTTP_TOKEN` in `.env` or your environment:
+When binding to a non-loopback address (for example `0.0.0.0` over Tailscale or home LAN), `reels-sync serve` requires an explicit `REELS_WIKI_HTTP_TOKEN` in `.env` or your environment:
 
 ```env
 REELS_WIKI_HTTP_TOKEN=your_random_secret_token
@@ -34,13 +36,13 @@ reels-sync serve --host 0.0.0.0 --port 8765
 | Endpoint | Method | Body / Headers | Effect |
 | :--- | :--- | :--- | :--- |
 | `/health` | `GET` | None | Returns `{"ok": true}` |
-| `/stats` | `GET` | Optional `Authorization: Bearer <token>` | Returns queue counts and extracted artifact metrics |
-| `/queue` | `GET` | Query `?status=pending&limit=20` + optional Bearer token | Lists recent queue items ordered by `updated_at` |
-| `/search` | `GET` | Query `?q=<term>&limit=10` + optional Bearer token | Searches vault Markdown notes and returns matches |
-| `/ingest` | `POST` | JSON `{"url": "...", "source": "shortcut", "process": false}` + optional Bearer token | Deduplicates and enqueues shortcode; optionally processes immediately when `"process": true` |
-| `/process` | `POST` | JSON `{"limit": 10, "dry_run": false, "retry_failed": false, "force": false}` + optional Bearer token | Processes pending (or failed) queue items into Obsidian notes |
-| `/reprocess` | `POST` | JSON `{"shortcode": "..."}` or `{"all": true}` + optional Bearer token | Re-synthesizes stored JSON artifact offline |
-| `/digest` | `POST` | JSON `{"days": 7, "tag": null, "dry_run": false}` + optional Bearer token | Generates weekly or topic-scoped digest note |
+| `/stats` | `GET` | `Authorization: Bearer <token>` | Returns queue counts and extracted artifact metrics |
+| `/queue` | `GET` | Query `?status=pending&limit=20` + Bearer token | Lists recent queue items ordered by `updated_at` (with secret redaction on errors) |
+| `/search` | `GET` | Query `?q=<term>&limit=10` + Bearer token | Searches vault Markdown notes and returns matches |
+| `/ingest` | `POST` | JSON `{"url": "...", "source": "shortcut", "process": false}` + Bearer token | Deduplicates and enqueues shortcode; optionally processes immediately when `"process": true` |
+| `/process` | `POST` | JSON `{"limit": 10, "dry_run": false, "retry_failed": false, "force": false}` + Bearer token | Processes pending (or failed) queue items into Obsidian notes |
+| `/reprocess` | `POST` | JSON `{"shortcode": "..."}` or `{"all": true}` + Bearer token | Re-synthesizes stored JSON artifact offline |
+| `/digest` | `POST` | JSON `{"days": 7, "tag": null, "dry_run": false}` + Bearer token | Generates weekly or topic-scoped digest note |
 
 ### HTTP Endpoint Tests (`bruno/`)
 

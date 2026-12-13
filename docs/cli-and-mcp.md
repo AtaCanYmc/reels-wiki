@@ -19,6 +19,7 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 
 | Command | Description | Key Flags |
 | :--- | :--- | :--- |
+| `demo` | Run zero-credential offline demo against a bundled sample Reel artifact | `--vault PATH` |
 | `ingest <url>` | Enqueue an Instagram, YouTube Shorts, or TikTok URL | `--source`, `--force` |
 | `import-ig <path>` | Bulk-import from `saved_posts.json` or export folder | `--reels-only`, `--force` |
 | `process` | Run waterfall extraction, synthesis, and note writing | `--limit N`, `--dry-run`, `--retry-failed`, `--force`, `--workers N` |
@@ -41,6 +42,9 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 ### Examples
 
 ```bash
+# Run zero-credential offline demo in a starter vault
+reels-sync demo --vault ./reels-wiki-demo-vault
+
 # Enqueue a single Reel URL
 reels-sync ingest "https://www.instagram.com/reel/ABC12345678/?igsh=xyz"
 

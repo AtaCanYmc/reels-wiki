@@ -5,12 +5,14 @@ import hmac
 import json
 import logging
 import os
+import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from ..core.config import Config, ConfigError, load_config
+from ..core.utils import redact_secrets
 from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
 from ..pipeline.runner import process_queue, reprocess
 from ..vault.digest import generate_digest
@@ -19,6 +21,24 @@ from ..vault.search import search_vault
 logger = logging.getLogger("reels_wiki.http")
 _MAX_BODY_BYTES = 16 * 1024
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_ALLOWED_ORIGIN_PREFIXES = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
+_ALLOWED_STATIC_ORIGINS = {"app://obsidian.md"}
+
+
+class ReelsHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer carrying the resolved auth token for local inspection/tests."""
+
+    auth_token: str | None = None
+
+
+def _extract_hostname(host_header: str) -> str:
+    raw = host_header.strip().lower()
+    if not raw:
+        return ""
+    if raw.startswith("["):
+        end = raw.find("]")
+        return raw[1:end] if end != -1 else raw
+    return raw.split(":", 1)[0]
 
 
 def make_http_server(
@@ -27,30 +47,76 @@ def make_http_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     token: str | None = None,
-) -> ThreadingHTTPServer:
-    """Create a configured ``ThreadingHTTPServer`` without starting its loop."""
+    allowed_origins: set[str] | None = None,
+    allow_insecure_no_auth: bool = False,
+) -> ReelsHTTPServer:
+    """Create a configured ``ReelsHTTPServer`` without starting its loop."""
     resolved_token = token if token is not None else os.getenv("REELS_WIKI_HTTP_TOKEN") or None
+    auto_generated = False
     if host not in _LOOPBACK_HOSTS and not resolved_token:
         raise ConfigError("REELS_WIKI_HTTP_TOKEN is required when binding to a non-loopback host")
+    if resolved_token is None and not allow_insecure_no_auth:
+        resolved_token = secrets.token_urlsafe(32)
+        auto_generated = True
 
     resolved_cfg = cfg
     vault: Path = resolved_cfg.vault_path
+    allowed_hosts = _LOOPBACK_HOSTS | {host.lower().strip("[]")}
+    extra_origins = {o.rstrip("/") for o in (allowed_origins or set()) if o}
 
     class _IngestHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             if resolved_cfg.http_access_logs:
                 logger.info("%s - %s", self.address_string(), format % args)
 
+        def _host_allowed(self) -> bool:
+            host_hdr = self.headers.get("Host", "")
+            if not host_hdr:
+                return True
+            return _extract_hostname(host_hdr) in allowed_hosts
+
+        def _origin_allowed(self, origin: str) -> bool:
+            clean = origin.strip().rstrip("/")
+            if not clean:
+                return True
+            if clean in extra_origins or clean in _ALLOWED_STATIC_ORIGINS:
+                return True
+            if clean.startswith(_ALLOWED_ORIGIN_PREFIXES):
+                return True
+            actual_port = getattr(self.server, "server_port", port)
+            local_origins = {
+                f"http://127.0.0.1:{actual_port}",
+                f"http://localhost:{actual_port}",
+                f"http://[::1]:{actual_port}",
+            }
+            return clean in local_origins
+
+        def _send_cors_headers(self) -> None:
+            origin = self.headers.get("Origin", "").strip()
+            if origin and self._origin_allowed(origin):
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self._send_cors_headers()
             self.end_headers()
             self.wfile.write(body)
+
+        def _check_security_headers(self, *, reject_bad_origin: bool) -> bool:
+            if not self._host_allowed():
+                self._send_json(403, {"error": "Forbidden host"})
+                return False
+            origin = self.headers.get("Origin", "").strip()
+            if reject_bad_origin and origin and not self._origin_allowed(origin):
+                self._send_json(403, {"error": "Forbidden origin"})
+                return False
+            return True
 
         def _authorized(self) -> bool:
             if not resolved_token:
@@ -93,13 +159,15 @@ def make_http_server(
                 return False, None
 
         def do_OPTIONS(self) -> None:  # noqa: N802
+            if not self._check_security_headers(reject_bad_origin=True):
+                return
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self._send_cors_headers()
             self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
+            if not self._check_security_headers(reject_bad_origin=False):
+                return
             parsed = urlsplit(self.path)
             route = parsed.path
             qs = parse_qs(parsed.query)
@@ -134,7 +202,14 @@ def make_http_server(
                     items = [i for i in items if i.status == status_filter]
                 items.sort(key=lambda i: i.updated_at, reverse=True)
                 items = items[: max(limit if limit is not None else 20, 0)]
-                self._send_json(200, {"count": len(items), "items": [i.model_dump(mode="json") for i in items]})
+                dumped = []
+                for item in items:
+                    row = item.model_dump(mode="json")
+                    for key in ("error", "last_error"):
+                        if row.get(key):
+                            row[key] = redact_secrets(str(row[key]))
+                    dumped.append(row)
+                self._send_json(200, {"count": len(dumped), "items": dumped})
             else:
                 q = (qs.get("q", [""])[0] or "").strip()
                 if not q:
@@ -146,6 +221,8 @@ def make_http_server(
                 self._send_json(200, search_vault(vault, q, limit=limit if limit is not None else 10))
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._check_security_headers(reject_bad_origin=True):
+                return
             if self.path not in {"/ingest", "/process", "/reprocess", "/digest"}:
                 self._send_json(404, {"error": "Not found"})
                 return
@@ -216,7 +293,11 @@ def make_http_server(
             dry_run = bool(data.get("dry_run", False))
             self._send_json(200, generate_digest(vault, days=days, tag=tag, dry_run=dry_run))
 
-    return ThreadingHTTPServer((host, port), _IngestHandler)
+    server = ReelsHTTPServer((host, port), _IngestHandler)
+    server.auth_token = resolved_token
+    if auto_generated:
+        logger.debug("Generated ephemeral loopback auth token for reels-wiki HTTP server.")
+    return server
 
 
 def run_http_server(
@@ -229,6 +310,8 @@ def run_http_server(
     """Start the HTTP ingest server until interrupted."""
     server = make_http_server(cfg or load_config(), host=host, port=port, token=token)
     print(f"reels-wiki HTTP server listening on http://{host}:{port} (Ctrl+C to stop)", flush=True)
+    if token is None and not os.getenv("REELS_WIKI_HTTP_TOKEN") and server.auth_token:
+        print(f"Session API token (set REELS_WIKI_HTTP_TOKEN for a fixed token): {server.auth_token}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -278,6 +361,7 @@ const stageOf = (it) => {
   if (it.status === 'failed') return it.last_error ? 'Failed: ' + it.last_error.slice(0, 60) : 'Failed';
   return 'Queued (yt-dlp -> Whisper -> Vision)';
 };
+const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function load() {
   const h = headers();
   const [sRes, qRes] = await Promise.all([fetch('/stats', { headers: h }), fetch('/queue?limit=50', { headers: h })]);
@@ -290,15 +374,15 @@ async function load() {
   for (const it of q.items || []) {
     if (it.status === 'processed') continue;
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td><a href="${it.url}" target="_blank" rel="noreferrer">${it.shortcode || it.url}</a></td>`
-      + `<td>${it.status}</td><td>${stageOf(it)}</td><td class="err">${it.last_error || ''}</td>`
-      + `<td><button onclick="reprocess('${it.url}')">Reprocess</button></td>`;
+    tr.innerHTML = `<td><a href="${esc(it.url)}" target="_blank" rel="noreferrer">${esc(it.shortcode || it.url)}</a></td>`
+      + `<td>${esc(it.status)}</td><td>${esc(stageOf(it))}</td><td class="err">${esc(it.error || it.last_error || '')}</td>`
+      + `<td><button onclick="reprocess('${esc(it.shortcode)}')">Reprocess</button></td>`;
     tb.appendChild(tr);
   }
 }
-async function reprocess(url) {
+async function reprocess(shortcode) {
   document.getElementById('msg').textContent = 'Reprocessing...';
-  const r = await fetch('/reprocess', { method: 'POST', headers: headers(), body: JSON.stringify({ url }) });
+  const r = await fetch('/reprocess', { method: 'POST', headers: headers(), body: JSON.stringify({ shortcode }) });
   document.getElementById('msg').textContent = r.ok ? 'Reprocessed' : 'Reprocess failed';
   load();
 }

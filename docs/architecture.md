@@ -24,6 +24,9 @@
 - **Frozen v1 Contracts**: `sources/reels/<code>.json`, `inbox/reels-queue.jsonl`, and `config.yaml` carry `schema_version: 1` with backward/forward-compatible `extra="ignore"` loading for persisted queue and artifact data. See [Migration Policy](migration.md).
 - **No Media Stored**: Downloaded audio and video frames are deleted after extraction; only `sources/reels/<code>.json` persists.
 - **Re-synthesizable Artifacts**: `reels-sync reprocess` re-runs LLM synthesis from `sources/reels/<code>.json` without re-downloading media.
+- **Shared Process & Reprocess Lock**: Both `process` and `reprocess` acquire `inbox/.reels-process.lock` so concurrent CLI, MCP, and HTTP runs cannot corrupt artifacts, queue state, or vault notes.
+- **User-Content Preservation**: Generated note bodies are wrapped in `<!-- reels-wiki:generated:start -->` and `<!-- reels-wiki:generated:end -->` markers. Human-authored Markdown outside those markers is preserved verbatim across `reprocess` runs.
+- **Local HTTP Security**: `reels-sync serve` enforces token authentication by default (auto-generating a loopback session token when `REELS_WIKI_HTTP_TOKEN` is unset), validates `Host` headers against DNS rebinding, enforces an explicit `Origin` allowlist, and redacts secrets from error payloads.
 
 ## Examples
 

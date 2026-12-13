@@ -17,6 +17,31 @@ from .context import VaultContext
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _LOG_HEADING_STYLE_RE = re.compile(r"^##\s+\[\d{4}-\d{2}-\d{2}\]", re.M)
+GENERATED_START = "<!-- reels-wiki:generated:start -->"
+GENERATED_END = "<!-- reels-wiki:generated:end -->"
+
+
+def _merge_managed_body(existing_body: str | None, generated_body: str) -> str:
+    """Wrap generated Markdown in managed markers and preserve user-authored content outside them."""
+    block = f"{GENERATED_START}\n{generated_body.strip()}\n{GENERATED_END}"
+    if not existing_body:
+        return block + "\n"
+
+    start_idx = existing_body.find(GENERATED_START)
+    end_idx = existing_body.find(GENERATED_END)
+    if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+        prefix = existing_body[:start_idx]
+        suffix = existing_body[end_idx + len(GENERATED_END) :]
+        merged = f"{prefix}{block}{suffix}"
+        return merged.rstrip("\n") + "\n"
+
+    # Legacy note without markers: preserve any user-authored prose appended after </details>.
+    details_close = existing_body.rfind("</details>")
+    if details_close != -1:
+        trailing = existing_body[details_close + len("</details>") :]
+        if trailing.strip():
+            return f"{block}\n\n{trailing.lstrip()}" .rstrip("\n") + "\n"
+    return block + "\n"
 
 
 class WriterError(RuntimeError):
@@ -250,11 +275,13 @@ def write_synthesis(
     updating = path.exists()
 
     created, status = f"{now:%Y-%m-%d}", "inbox"
+    existing_body: str | None = None
     if updating:
         old = _read_post(path)
         if old is not None:  # preserve what the human may have changed
             created = str(old.metadata.get("created") or created)
             status = str(old.metadata.get("status") or status)
+            existing_body = old.content
 
     meta: dict[str, Any] = {
         "title": syn.title.strip(),
@@ -266,11 +293,12 @@ def write_synthesis(
         "status": status,
         "tags": list(syn.tags),
     }
-    body = (
+    raw_body = (
         render_custom_body(template_path, artifact, syn, existing_links, candidates)
         if template_path
         else render_body(artifact, syn, existing_links, candidates)
     )
+    body = _merge_managed_body(existing_body, raw_body)
     post = frontmatter.Post(body, **meta)
     rendered = frontmatter.dumps(post, sort_keys=False).rstrip("\n") + "\n"
     new_hash = hashlib.sha256(rendered.encode("utf-8")).hexdigest()

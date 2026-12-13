@@ -47,7 +47,7 @@ After installation, run `reels-sync init` to create `~/.config/reels-wiki/config
 
 ## 3. macOS `launchd` Schedules
 
-Save the plist files under `~/Library/LaunchAgents/` and replace `/path/to/reels-secretary` and `/Users/you` with your absolute paths.
+Save the plist files under `~/Library/LaunchAgents/` and replace `/path/to/reels-wiki` and `/Users/you` with your absolute paths.
 
 ### Periodic Queue Processor (`~/Library/LaunchAgents/com.reelswiki.process.plist`)
 
@@ -60,13 +60,13 @@ Save the plist files under `~/Library/LaunchAgents/` and replace `/path/to/reels
   <string>com.reelswiki.process</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/path/to/reels-secretary/.venv/bin/reels-sync</string>
+    <string>/path/to/reels-wiki/.venv/bin/reels-sync</string>
     <string>process</string>
     <string>--limit</string>
     <string>10</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>/path/to/reels-secretary</string>
+  <string>/path/to/reels-wiki</string>
   <key>StartInterval</key>
   <integer>1800</integer>
   <key>StandardOutPath</key>
@@ -88,11 +88,11 @@ Save the plist files under `~/Library/LaunchAgents/` and replace `/path/to/reels
   <string>com.reelswiki.telegram</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/path/to/reels-secretary/.venv/bin/reels-sync</string>
+    <string>/path/to/reels-wiki/.venv/bin/reels-sync</string>
     <string>telegram</string>
   </array>
   <key>WorkingDirectory</key>
-  <string>/path/to/reels-secretary</string>
+  <string>/path/to/reels-wiki</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -126,8 +126,8 @@ Description=Process queued Instagram Reels into Obsidian notes
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/reels-secretary
-ExecStart=%h/reels-secretary/.venv/bin/reels-sync process --limit 10
+WorkingDirectory=%h/reels-wiki
+ExecStart=%h/reels-wiki/.venv/bin/reels-sync process --limit 10
 ```
 
 ### `reels-wiki-process.timer`
@@ -153,8 +153,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/reels-secretary
-ExecStart=%h/reels-secretary/.venv/bin/reels-sync telegram
+WorkingDirectory=%h/reels-wiki
+ExecStart=%h/reels-wiki/.venv/bin/reels-sync telegram
 Restart=on-failure
 RestartSec=10
 

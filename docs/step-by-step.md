@@ -33,7 +33,7 @@ flowchart TD
 
 ```bash
 git clone https://github.com/AtaCanYmc/reels-wiki.git
-cd reels-secretary
+cd reels-wiki
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"

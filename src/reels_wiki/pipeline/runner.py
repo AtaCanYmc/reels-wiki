@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Callable
 
 from filelock import FileLock, Timeout
@@ -20,6 +21,15 @@ Progress = Callable[[dict], None]
 
 def _ctx(cfg: Config) -> VaultContext:
     return VaultContext.load(cfg.vault_path, allowed_override=cfg.allowed_folders, default_folder=cfg.default_folder)
+
+
+def _acquire_process_lock(vault_path: Path) -> FileLock | None:
+    lock = FileLock(str(vault_path / "inbox" / ".reels-process.lock"))
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return None
+    return lock
 
 
 def process_item(
@@ -80,10 +90,8 @@ def process_queue(
     """Process pending items (and optionally failed ones). Only one processor may run per vault at a time."""
     queue = QueueManager(cfg.vault_path)
     queue._ensure_dirs()
-    lock = FileLock(str(cfg.vault_path / "inbox" / ".reels-process.lock"))
-    try:
-        lock.acquire(timeout=0)
-    except Timeout:
+    lock = _acquire_process_lock(cfg.vault_path)
+    if lock is None:
         return {"error": "another reels-sync process is already running for this vault", "processed": 0}
     try:
         recovered = queue.reset_stale_processing()
@@ -174,20 +182,34 @@ def process_queue(
 def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bool = False, on_event: Progress | None = None) -> dict:
     """Re-synthesize from stored ``sources/reels/*.json`` artifacts: no downloads, no transcription cost."""
     queue = QueueManager(cfg.vault_path)
-    known = queue.read_queue()
-    if all_items:
-        targets = [sc for sc in known if artifact_path(cfg.vault_path, sc).is_file()]
-    else:
-        targets = list(shortcodes or [])
-    summary: dict = {"selected": len(targets), "processed": 0, "skipped": 0, "failed": 0, "results": []}
-    for sc in targets:
-        item = known.get(sc)
-        if item is None:
-            result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
+    queue._ensure_dirs()
+    lock = _acquire_process_lock(cfg.vault_path)
+    if lock is None:
+        return {
+            "error": "another reels-sync process is already running for this vault",
+            "selected": 0,
+            "processed": 0,
+            "skipped": 0,
+            "failed": 0,
+            "results": [],
+        }
+    try:
+        known = queue.read_queue()
+        if all_items:
+            targets = [sc for sc in known if artifact_path(cfg.vault_path, sc).is_file()]
         else:
-            result = process_item(cfg, queue, item, reuse_artifact_only=True)
-        summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
-        summary["results"].append(result)
-        if on_event:
-            on_event(result)
-    return summary
+            targets = list(shortcodes or [])
+        summary: dict = {"selected": len(targets), "processed": 0, "skipped": 0, "failed": 0, "results": []}
+        for sc in targets:
+            item = known.get(sc)
+            if item is None:
+                result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
+            else:
+                result = process_item(cfg, queue, item, reuse_artifact_only=True)
+            summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
+            summary["results"].append(result)
+            if on_event:
+                on_event(result)
+        return summary
+    finally:
+        lock.release()

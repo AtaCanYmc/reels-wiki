@@ -64,7 +64,7 @@ Prerequisites: Python 3.10 or newer and `ffmpeg` on your `PATH`. `ffmpeg` is onl
 
 ```bash
 git clone https://github.com/AtaCanYmc/reels-wiki.git
-cd reels-secretary
+cd reels-wiki
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -232,9 +232,9 @@ Add the server to your MCP client configuration:
 {
   "mcpServers": {
     "reels-wiki": {
-      "command": "/path/to/reels-secretary/.venv/bin/reels-wiki-mcp",
+      "command": "/path/to/reels-wiki/.venv/bin/reels-wiki-mcp",
       "env": {
-        "REELS_WIKI_CONFIG": "/path/to/reels-secretary/config.yaml"
+        "REELS_WIKI_CONFIG": "/path/to/reels-wiki/config.yaml"
       }
     }
   }
@@ -291,7 +291,7 @@ The `AtomicNoteSynthesis` schema includes a `should_keep` boolean. Memes, trends
 ## Repository Layout
 
 ```text
-reels-secretary/
+reels-wiki/
 ├── assets/
 │   ├── chrome-store/
 │   │   ├── promo-marquee-1400x560.png

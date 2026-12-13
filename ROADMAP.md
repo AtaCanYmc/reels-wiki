@@ -1,189 +1,207 @@
 # Roadmap
 
-Product and engineering milestones for `reels-wiki`, grouped by SemVer releases managed via `release-please`. Each milestone lists concrete module deliverables and verification gates.
+Product and engineering milestones for `reels-wiki`, an open-source, local-first Social Media Knowledge Engine that turns saved short-form and long-form videos into searchable, connected, evidence-backed Markdown notes.
+
+## Product Direction
+
+`reels-wiki` is architected as a modular monolith backed by local SQLite storage, pluggable media/LLM providers, and plain-text Markdown vaults.
+
+- **Local-first vs. offline**: All vault files, queue state, and search indexes live on the user's machine. Fetching new social media URLs requires network access. Reprocessing stored `sources/reels/*.json` artifacts, local transcription (`faster-whisper`), and local synthesis (`ollama`) run completely offline.
+- **Milestone decoupling**: Upcoming work is tracked by engineering milestones (`M1` through `M7`) rather than speculative SemVer tags. Published releases are managed by `release-please` and must match across `pyproject.toml`, `src/reels_wiki/__init__.py`, `.release-please-manifest.json`, `extension/manifest.json`, and `obsidian-plugin/manifest.json`.
 
 ## Milestone Overview
 
-| Version | Focus | Status |
-| :--- | :--- | :--- |
-| `v0.1.0` | Core pipeline, 5 interfaces, governance, release automation | Completed |
-| `v0.2.0` | Reliability, static analysis, coverage gates, `init` wizard, PyPI publishing | Completed |
-| `v0.3.0` | Extraction fidelity, local LLM synthesis, observability | Completed |
-| `v0.4.0` | Background scheduling, container packaging, ecosystem distribution | Completed |
-| `v0.5.0` | Multi-platform (Shorts/TikTok), weekly digest, extension auto-sync | Completed |
-| `v1.0.0` | Frozen schemas, public SDK contract, E2E fixture suite | Completed |
-| `v1.1.0` | Local semantic search, bidirectional graph links, multi-platform bot | Completed |
-| `v1.2.0` | Interactive review TUI, topic digests, bounded worker concurrency | Completed |
-| `v1.3.0` | Native Obsidian plugin, automated browser store packaging | Completed |
-| `v1.4.0` | Multi-vault profiles, long-form chunking, near-duplicate concept dedupe | Planned |
-| `v1.5.0` | Local web dashboard, built-in watch daemon | Planned |
-| `v2.0.0` | Plugin entry points, vault knowledge graph export | Future |
+| Milestone | Priority | Focus | Status |
+| :--- | :--- | :--- | :--- |
+| `Baseline (0.1.x)` | - | Core 3-stage pipeline, 6 interfaces, frozen v1 contracts, local search, Obsidian plugin | Shipped |
+| `M1` | P0 | Foundation, repository rename cleanup, release parity, packaging extras, cross-platform CI | Next |
+| `M2` | P0 | Local HTTP security hardening, SQLite Queue Engine V2, process/reprocess locking, vault safety | Planned |
+| `M3` | P0 | Extraction Engine V2, multimodal policies, timestamped evidence segments, long-form chunking | Planned |
+| `M4` | P1 | Knowledge Synthesis V2, hallucination validator, Concept Intelligence Engine, 200-sample benchmark | Planned |
+| `M5` | P1 | `reels-wiki Studio` dashboard, built-in watch daemon, multi-vault profiles, 60-second onboarding | Planned |
+| `M6` | P1 | Ask Your Reels (hybrid RAG with citations), smart review, flashcards, and spaced repetition | Planned |
+| `M7` | P1/P2 | Obsidian Community Store, browser stores, Python plugin entry points, graph export, interactive demo | Future |
 
-## v0.1.0 (Completed)
+## Shipped Baseline (`0.1.x`)
 
-- **Core Pipeline (`src/reels_wiki/`)**: URL normalization, append-only queue (`inbox/reels-queue.jsonl`) with O(1) index (`sources/.reels_index.json`), crash recovery, 3-stage waterfall extraction (`extractor.py`), LLM synthesis with noise filtering (`synthesizer.py`), and atomic vault updates (`writer.py`, `vault_context.py`).
-- **Interfaces**: Python SDK (`reels_wiki`), CLI (`reels-sync`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), and Agent Skill (`SKILL.md`).
-- **Engineering Governance**: CI matrix across Python 3.10, 3.11, and 3.12, `release-please` automation with wheel/sdist/SHA256 release artifacts, Dependabot, Issue/PR templates, `Makefile`, and technical guides in `docs/`.
+Capabilities currently implemented and verified in the `0.1.x` release line:
 
-## v0.2.0 (Completed - Reliability, Quality Gates, and Packaging)
+- **Core Pipeline (`src/reels_wiki/`)**: URL normalization (Instagram Reels/posts/carousels/`/share/...`, YouTube Shorts, TikTok), Instagram JSON export importer, append-only queue (`inbox/reels-queue.jsonl`) with JSON index (`sources/.reels_index.json`), crash recovery, 3-stage waterfall extraction (`pipeline/extractor.py`), Groq/Gemini/Ollama LLM synthesis with noise filtering (`pipeline/synthesizer.py`), stage/token observability, bounded worker concurrency (`--workers`), and atomic vault writes (`vault/writer.py`, `vault/context.py`).
+- **Interfaces**: CLI (`reels-sync`), Python SDK (`reels_wiki.__all__`), MCP server (`reels-wiki-mcp`), allowlisted Telegram capture bot (`reels-wiki-telegram`), local HTTP ingest server + initial dashboard (`interfaces/http_server.py`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
+- **Vault & Retrieval**: Frozen v1 schemas (`config.yaml`, `sources/reels/<shortcode>.json`, `inbox/reels-queue.jsonl`), optional local semantic search (`sources/.embeddings.sqlite` via Ollama or `fastembed`), bidirectional concept backlinks, interactive inbox review TUI (`reels-sync review`), weekly/topic-scoped digests (`reels-sync digest`), custom Jinja note templates, and per-folder prompt profiles.
+- **Distribution & Governance**: PyPI publishing, Docker / Docker Compose, Homebrew formula, `launchd`/`systemd` deployment templates, CI lint/type/coverage gates, and `release-please` automation.
 
-Focus: Turn the repository into a strictly verified package with zero broken entry points, static analysis gates, and automated PyPI releases.
+## M1: Foundation & Release Hardening (P0)
 
-- [x] **Entrypoint Smoke Verification**: Lock `reels-sync`, `reels-wiki-mcp`, and `reels-wiki-telegram` console scripts in `pyproject.toml` and run `--help` smoke tests in `.github/workflows/ci.yml`.
-- [x] **Expanded Unit Coverage**: Add mocked-boundary tests for `extractor.py` (3-stage fallback branching), `pipeline.py` (crash reset and lock contention), and `mcp_server.py` (tool schemas and JSON outputs).
-- [x] **Coverage Enforcement**: Add `pytest-cov` reporting and minimum coverage thresholds to `Makefile` and `.github/workflows/ci.yml`.
-- [x] **Static Analysis Gates**: Add `ruff` (lint and formatting) and `mypy` (strict typing on `src/reels_wiki/`) to `pyproject.toml`, `Makefile`, and CI.
-- [x] **Configuration & Diagnostics**:
-  - Add `.env.example` with sanitized placeholders for all supported keys.
-  - Implement `reels-sync doctor` to validate Python version, `ffmpeg`, cookie configuration, API key presence, and vault write permissions.
-  - Implement `reels-sync init` interactive setup wizard for `config.yaml` and `.env` with automatic `doctor` verification.
-  - Add `docs/troubleshooting.md`, `docs/saved-posts-workflow.md`, and `docs/telegram-bot.md`.
-- [x] **PyPI Trusted Publishing**: Extend `.github/workflows/release-please.yml` to publish tagged wheels and sdists to PyPI via OIDC after checksum generation.
+Focus: Eliminate remaining repository naming drift, enforce strict release/version parity, slim default dependencies, expand OS test coverage, and ship a zero-credential demo path.
 
-**Exit Criteria**: `make verify` passes `ruff`, `mypy`, `check-docs`, `check-release`, and `pytest` across Python 3.10 to 3.12, and all CLI entry points execute cleanly in CI.
+- **Repository Rename Migration (`pyproject.toml`, `README.md`, `docs/`, `site/index.html`)**:
+  - Replace all remaining `reels-secretary` repository URLs, clone paths, MCP examples, and service working directories with `reels-wiki`, and add a link/reference check in `make check-docs`.
+- **Release & Version Parity Gate (`Makefile`, `.github/workflows/ci.yml`, `release-please-config.json`)**:
+  - Keep `pyproject.toml`, `src/reels_wiki/__init__.py`, `.release-please-manifest.json`, `extension/manifest.json`, `obsidian-plugin/manifest.json`, and `CHANGELOG.md` synchronized automatically, without conflating roadmap milestones with published SemVer tags.
+- **Optional Provider & Feature Extras (`pyproject.toml`)**:
+  - Move cloud provider SDKs and optional features out of base dependencies into explicit extras: `reels-wiki[groq]`, `reels-wiki[gemini]`, `reels-wiki[local]`, `reels-wiki[semantic]` (including `fastembed`), `reels-wiki[mcp]`, and `reels-wiki[all]`.
+- **Cross-Platform CI & Clean-Install Smoke Tests (`.github/workflows/ci.yml`)**:
+  - Expand CI beyond Ubuntu to include macOS and Windows runners (validating file locking, Unicode paths, `ffmpeg` discovery, and browser cookie handling) plus clean virtual-environment install smoke tests.
+- **Zero-Credential Onboarding Baseline (`interfaces/cli.py`)**:
+  - Add `reels-sync demo` (runs end-to-end against a bundled sample artifact without Instagram cookies or API keys), `reels-sync quickstart`, and `reels-sync doctor --fix` / `--json`.
 
-## v0.3.0 (Completed - Extraction Fidelity and Local-First Providers)
+**Exit Criteria**: Zero `reels-secretary` references remain in user-facing configs or docs, `pip install reels-wiki` installs cleanly without cloud SDKs, `reels-sync demo` succeeds offline with zero credentials, and CI passes on Ubuntu, macOS, and Windows.
 
-Focus: Reduce failed extractions on edge-case Instagram posts, enable 100% offline synthesis, and expose cost/stage metrics.
+## M2: Security & Durable Storage (P0)
 
-- [x] **Instagram Edge Cases (`ingestion/queue_manager.py`, `pipeline/extractor.py`)**:
-  - Resolve `/share/...` redirect URLs before shortcode extraction.
-  - Handle image-only `/p/` carousel posts by routing downloaded frames to Gemini Vision when `yt-dlp` finds no video stream.
-- [x] **Offline LLM Synthesis (`synthesizer.py`, `config.py`, `cli.py`)**:
-  - Add an `ollama` / OpenAI-compatible local provider option alongside `groq` and `gemini` so audio (`faster-whisper`) and synthesis run completely offline.
-- [x] **Stage & Token Observability (`pipeline/runner.py`, `pipeline/synthesizer.py`, `ingestion/queue_manager.py`)**:
-  - Track waterfall stage counts (`metadata`, `subtitles`, `whisper`, `vision`) and LLM token/retry counts (`prompt_tokens`, `completion_tokens`, `total_tokens`, `retries`) in `sources/reels/<shortcode>.json` and `reels-sync --json stats`.
-- [x] **Content-Hash Reprocessing (`vault/writer.py`)**:
-  - Skip rewriting identical notes during `reels-sync reprocess --all` unless synthesized content or frontmatter actually changed.
+Focus: Close local HTTP attack surfaces, prevent concurrent pipeline corruption, guarantee user-written Obsidian prose is never overwritten, and replace JSONL/JSON queue files with transactional SQLite storage.
 
-**Exit Criteria**: A sample batch can run end-to-end offline using `faster-whisper` + local LLM without external API calls, and stage metrics appear in `reels-sync --json stats`.
+- **Local HTTP Server Hardening (`interfaces/http_server.py`, `security/`)**:
+  - Require authentication by default (even on loopback), replace `Access-Control-Allow-Origin: *` with an explicit Origin allowlist, validate `Host` headers against DNS rebinding, add extension pairing, introduce scoped tokens (`read`, `capture`, `process`, `admin`), enforce rate limits and request/timeout bounds, redact secrets from error payloads/logs, and add security regression tests.
+- **Unified Process & Reprocess Locking (`pipeline/runner.py`, `application/`)**:
+  - Route CLI, MCP, and HTTP `process` and `reprocess` calls through a shared application service and vault-level lock so concurrent runs cannot overwrite artifacts, notes, or `_index.md` / `_log.md` or trigger duplicate LLM spend.
+- **Vault User-Content Preservation (`vault/writer.py`)**:
+  - Wrap AI-generated note sections in `<!-- reels-wiki:generated:start -->` and `<!-- reels-wiki:generated:end -->` markers so user-authored Markdown outside the managed block is never overwritten during `reprocess`.
+  - Add note diff preview, local revision history with rollback, and optimistic conflict detection.
+- **SQLite Queue Engine V2 (`storage/`, `ingestion/queue_manager.py`)**:
+  - Write a storage ADR and migrate queue persistence from `inbox/reels-queue.jsonl` + `sources/.reels_index.json` to SQLite (WAL mode, `jobs` table, unique shortcode index, worker leases with expiration, configurable retry policy, dead-letter queue, event history retention, and transactional state transitions).
+  - Provide a lossless JSONL-to-SQLite migration importer and retain JSONL as an export format.
+- **Semantic Index Consistency (`vault/search.py`)**:
+  - Store `embedding_model_id` and content SHA-256 hashes per note, invalidate stale embeddings automatically on model or content changes (removing stale `COALESCE` retention), add batch embedding, and combine SQLite FTS5 + BM25 with vector search via Reciprocal Rank Fusion (RRF).
 
-## v0.4.0 (Completed - Automation, Scheduling, and Ecosystem)
+**Exit Criteria**: Security regression tests verify Origin/Host/auth enforcement, concurrency tests verify zero corruption across simultaneous `process`/`reprocess` calls, reprocessing preserves arbitrary user Markdown, and existing JSONL queues migrate losslessly to SQLite.
 
-Focus: Unattended background execution, containerized deployment, and broader package distribution.
+## M3: Extraction Engine V2 (P0)
 
-- [x] **Unattended Scheduling & Containers**:
-  - Ship copy-pasteable macOS `launchd` plist and Linux `systemd` user timer examples in `docs/deployment.md` for scheduled `reels-sync process` and `reels-sync telegram` execution.
-  - Add a minimal `Dockerfile` and `docker-compose.yml` bundling Python and `ffmpeg` for headless server runs.
-- [x] **Custom Note Templates & Vault Profiles (`vault/writer.py`, `core/config.py`)**:
-  - Support an optional `template_path` in `config.yaml` while preserving required frontmatter (`status`, `created`) and `_index.md` / `_log.md` invariants.
-- [x] **Package Manager Distribution**:
-  - Publish a Homebrew formula and verify `pipx install` / `uv tool install` workflows in `docs/deployment.md`.
-- [x] **MCP Server Expansion (`interfaces/mcp_server.py`)**:
-  - Expose `reprocess_reel` and `search_vault_notes` tools so MCP agents can inspect existing vault notes and trigger targeted re-synthesis.
+Focus: Replace caption-length heuristics with multimodal extraction profiles, attach timestamped evidence to every extracted fact, and support local media and long-form videos.
 
-**Exit Criteria**: Containerized `reels-sync process` and `launchd`/`systemd` schedules run unattended against a mounted vault with zero manual intervention.
+- **Multimodal Extraction Policies (`pipeline/extractor.py`, `core/config.py`)**:
+  - Replace caption-length-only branching with explicit extraction modes: `fast` (metadata + caption), `balanced` (signal-aware audio/visual fallback), `deep` (caption + transcript + visual OCR), `offline` (local models only), and `custom` (user-selected stages).
+- **Timestamped Evidence Contract (`core/models.py`, `knowledge/evidence.py`)**:
+  - Introduce `EvidenceSegment` (`id`, `source_type` in `caption|audio|visual`, `start_ms`, `end_ms`, `text`, `confidence`, `language`) and an Evidence Fusion layer that deduplicates and aligns multimodal segments before synthesis.
+- **Provider & Extractor Adapter Contracts (`extractors/`, `providers/`)**:
+  - Separate platform extractors (`instagram`, `youtube`, `tiktok`, `local_media`) and LLM/transcription providers (`groq`, `gemini`, `ollama`) behind typed base interfaces and a central registry.
+- **Local Media & Long-Form Chunking (`extractors/local_media.py`, `pipeline/synthesizer.py`)**:
+  - Ingest local video/audio files directly from disk.
+  - Split long YouTube videos and podcasts by chapter boundaries or token windows before synthesis, merging outputs into linked atomic notes instead of truncating at `max_input_chars`.
+- **Artifact Schema V2 (`core/models.py`, `docs/migration.md`)**:
+  - Design schema v2 for timestamped evidence and provenance while maintaining read/reprocess compatibility with frozen v1 `sources/reels/<shortcode>.json` artifacts.
 
-## v0.5.0 (Completed - Multi-Platform, Digests, and Extension Sync)
+**Exit Criteria**: Extracted artifacts carry timestamped `EvidenceSegment` entries across caption, audio, and visual stages; long-form videos chunk without silent truncation; and v1 artifacts remain reprocessable.
 
-Focus: Expand capture beyond Instagram, synthesize periodic digests across recent notes, and automate offline extension syncing.
+## M4: Knowledge Intelligence & Quality (P1)
 
-- [x] **Multi-Platform Short-Form Support (`ingestion/queue_manager.py`)**:
-  - Accept YouTube Shorts and TikTok URLs alongside Instagram Reels through the same `yt-dlp` waterfall and Obsidian writer.
-- [x] **Weekly Knowledge Digest (`vault/digest.py`, `interfaces/cli.py`)**:
-  - Add `reels-sync digest --days 7` to synthesize a weekly summary note grouping recent atomic notes by theme and tag.
-- [x] **Extension Background Auto-Sync (`extension/background.js`, `extension/manifest.json`)**:
-  - Use `chrome.alarms` to flush `pendingQueue` automatically when `reels-sync serve` comes online.
+Focus: Move from single-note summarization to verified, multi-note concept synthesis backed by an automated offline benchmark suite.
 
-**Exit Criteria**: Users can ingest Shorts/TikTok/Reels, generate weekly digest notes from CLI, and capture offline in the extension without manual sync clicks.
+- **Knowledge Synthesis V2 (`core/models.py`, `pipeline/synthesizer.py`)**:
+  - Support multi-note extraction per source video (`KnowledgeSynthesis`: source summary, concepts, claims, multiple `atomic_notes`, action items, evidence citations, relationships, and quality assessment) so a video covering three distinct patterns produces three linked atomic notes plus a source note.
+- **KnowledgeValidator & Trust Controls (`knowledge/validation.py`)**:
+  - Add post-synthesis validation gates: schema validation, evidence coverage check, unsupported claim detection, contradiction flagging against existing vault notes, untrusted-content prompt injection isolation, wikilink validation, quality scoring, and human-review routing for low-confidence or sensitive advice (finance, health, security).
+- **Concept Intelligence Engine (`knowledge/concepts.py`, `vault/search.py`, `interfaces/cli.py`)**:
+  - Expand near-duplicate detection (`reels-sync dedupe [--threshold 0.88] [--dry-run]`) into concept-level consolidation: automatic concept discovery, entity extraction, concept aliases, source counts, freshness tracking, contradiction surfacing, and user-approved note merging.
+- **AI Quality Benchmark Corpus (`benchmarks/`)**:
+  - Build a 200-sample offline evaluation corpus spanning software/tech (40), education (30), visual-heavy videos (25), Turkish content (30), English content (30), ads/low-signal noise (20), prompt-injection payloads (15), and broken/incomplete sources (10).
+  - Track claim precision/recall, evidence attribution accuracy, hallucination rate, noise-filtering precision, tag F1, semantic duplicate F1, and per-video latency/cost.
 
-## v1.0.0 (Completed - Stable Contract)
+**Exit Criteria**: Multi-note synthesis links every claim to an `EvidenceSegment`, prompt-injection test fixtures are quarantined by `KnowledgeValidator`, and the benchmark suite outputs reproducible scorecards.
 
-Focus: Guarantee backward compatibility for configuration, on-disk vault artifacts, and Python SDK consumers.
+## M5: `reels-wiki Studio` & Zero-Terminal UX (P1)
 
-- [x] **Frozen Contracts (`core/config.py`, `core/models.py`, `__init__.py`)**:
-  - Lock `config.yaml` v1 schema (`schema_version: 1`) with `DeprecationWarning` warnings in `load_config()` via `DEPRECATED_CONFIG_KEYS` before removing any key.
-  - Freeze `sources/reels/<shortcode>.json` (`ARTIFACT_SCHEMA_VERSION = 1`) and `inbox/reels-queue.jsonl` (`QUEUE_SCHEMA_VERSION = 1`) with `ConfigDict(extra="ignore")` so stored artifacts remain reprocessable across minor upgrades.
-  - Lock the 11 public Python SDK exports in `reels_wiki.__all__`.
-- [x] **E2E Fixture Vault Suite (`tests/test_e2e_vault.py`)**:
-  - Run automated end-to-end integration tests against a reference 3-layer Obsidian vault fixture verifying folder routing, tag normalization, wikilink preservation, `_index.md` idempotency, human frontmatter preservation, and `_log.md` formatting.
-- [x] **Migration Policy (`CHANGELOG.md`, `docs/migration.md`)**:
-  - Document frozen v1 contracts, deprecation windows, safe upgrade workflow, and queue/index recovery procedures.
+Focus: Deliver a unified local interface and 60-second onboarding experience so non-CLI Obsidian and Markdown users can install, capture, review, and monitor jobs without editing YAML or OS schedulers.
 
-**Exit Criteria**: Contract tests pass in CI (`make verify`), locking `reels_wiki.__all__`, `config.yaml` v1 validation, and legacy/additive artifact reprocessing.
+- **Local Knowledge Dashboard (`apps/dashboard/`, `interfaces/http_server.py`)**:
+  - Mature the local HTTP dashboard into `reels-wiki Studio` behind M2 token auth with views for Overview, Capture Inbox, Live Queue (SSE progress streaming, filtering, bulk retry/reprocess, error traces), Library, Review, Ask AI, Knowledge Graph, Analytics, Integrations, and Settings.
+- **Built-In Watch Daemon & Service Management (`interfaces/cli.py`)**:
+  - Add `reels-sync watch [--interval 30]` for debounced background queue processing without external cron, `launchd`, or `systemd` boilerplate.
+  - Add `reels-sync service install|start|status|uninstall` wrappers for macOS and Linux.
+- **Multi-Vault Profiles & Starter Vault (`core/config.py`, `interfaces/cli.py`)**:
+  - Support named `profiles:` in `config.yaml` selectable via `reels-sync --profile <name>` (per-vault paths, allowed folders, providers, and templates).
+  - Auto-create a standard Markdown starter vault when no Obsidian vault exists so the 3-layer LLM Wiki layout is optional rather than mandatory.
+- **Edge Ingest Front Door (Optional)**:
+  - Ship a lightweight Cloudflare Worker + Postgres (Neon/Supabase) intake template plus `reels-sync pull` so mobile and Apple Shortcuts shares queue 24/7 while the host machine is asleep and pull from a residential IP when awake.
 
-## v1.1.0 (Completed - Semantic Search, Graph Links, and Multi-Platform Bot)
+**Exit Criteria**: A new user can go from install to a generated note in under 60 seconds without manual YAML editing, Studio streams live job updates over SSE behind token auth, and `--profile` isolates multiple vaults cleanly.
 
-Focus: Improve vault recall and graph connectivity locally while bringing Telegram capture to parity with CLI and extension ingestion.
+## M6: Ask Your Reels & Active Learning (P1)
 
-- [x] **Local Semantic Search (`vault/search.py`, `interfaces/cli.py`, `interfaces/mcp_server.py`)**:
-  - Add an optional local embedding index (`ollama` embeddings or `fastembed`) stored in `sources/.embeddings.sqlite` (rebuildable from Markdown notes, zero cloud lock-in).
-  - Expose `reels-sync search "<query>"` and upgrade MCP `search_vault_notes` with hybrid keyword + vector ranking.
-- [x] **Bidirectional Concept & Backlink Enrichment (`core/config.py`, `vault/writer.py`, `pipeline/runner.py`)**:
-  - Detect reciprocal topic matches against existing vault notes and optionally append backlinks into related concept notes without touching user-curated prose or frontmatter (`status`, `created`).
-- [x] **Multi-Platform Telegram Capture (`interfaces/telegram_bot.py`)**:
-  - Expand `extract_media_urls` (aliased as `extract_instagram_urls`) in the allowlisted Telegram bot beyond Instagram so shared YouTube Shorts and TikTok links from mobile apps enqueue cleanly alongside Reels.
+Focus: Give users a daily reason to query and retain what they saved rather than accumulating an unread archive.
 
-**Exit Criteria**: Hybrid search returns ranked vault notes offline via CLI and MCP, reciprocal backlinks pass idempotency tests, and Telegram bot tests verify Reels, Shorts, and TikTok URLs.
+- **Ask Your Reels (`knowledge/retrieval.py`, `interfaces/cli.py`, `interfaces/mcp_server.py`)**:
+  - Add citation-aware Hybrid RAG (`reels-sync ask "<question>"`, MCP `ask_knowledge` tool, and Studio Ask AI view) combining FTS5 keyword search, vector search, metadata filtering (tags, date range, platform, folder), cross-source synthesis, and local LLM support.
+  - Cite exact source notes and video timestamps in every answer.
+- **Smart Review & Learning System (`vault/digest.py`, `interfaces/cli.py`)**:
+  - Extend `reels-sync review` and `reels-sync digest` with unread capture reminders, automated flashcard generation from atomic notes, spaced repetition scheduling, quiz generation, Anki export, and weekly learning reports.
 
-## v1.2.0 (Completed - Review TUI, Topic Digests, and Bounded Concurrency)
+**Exit Criteria**: Natural-language queries return source-cited answers across multi-video topics via CLI, MCP, and Studio using either cloud or local Ollama models, and flashcards export cleanly to Anki.
 
-Focus: Streamline human note curation inside the vault, support theme-scoped syntheses, and speed up multi-item queue runs safely.
+## M7: Ecosystem, Extensions & Public Launch (P1/P2)
 
-- [x] **Interactive Inbox Review TUI (`interfaces/cli.py`, `interfaces/cli_ui.py`, `vault/writer.py`)**:
-  - Add `reels-sync review` to step through `status: inbox` notes in the terminal, promote notes to `evergreen`, edit tags, or archive low-value captures while updating `_index.md` and `_log.md`.
-- [x] **Topic-Scoped Digests & Folder Prompt Profiles (`vault/digest.py`, `prompts/`, `core/config.py`)**:
-  - Extend `reels-sync digest --days 30 --tag <tag>` to synthesize focused thematic summaries across longer windows.
-  - Support per-folder prompt overrides under `synthesis:` so `tools/` notes emphasize commands/configs while `learning/` notes emphasize mental models.
-- [x] **Bounded Stage Concurrency (`pipeline/runner.py`)**:
-  - Introduce opt-in `--workers N` concurrency for Whisper transcription and LLM synthesis stages while keeping serial per-host `delay_seconds` throttling on `yt-dlp` extraction.
+Focus: Distribute `reels-wiki` inside the tools users already live in, open third-party extensibility, and publish verifiable demos and benchmarks.
 
-**Exit Criteria**: `reels-sync review` curates `inbox` notes without duplicating `_index.md` entries, topic digests accept `--tag`, and `--workers` runs pass lock/race tests cleanly.
-
-## v1.3.0 (Completed - Native Obsidian Plugin and Store Distribution)
-
-Focus: Embed `reels-wiki` workflows directly inside Obsidian and automate browser extension store publishing.
-
-- [x] **Native Obsidian Community Plugin (`obsidian-plugin/`, `interfaces/http_server.py`)**:
-  - Ship an official Obsidian sidebar view backed by `reels-sync serve` for in-app queue health checks (`/health`, `/stats`), one-click URL ingest (`/ingest`), targeted artifact reprocessing (`/reprocess`), and weekly digest triggers (`/digest`).
-- [x] **Automated Chrome Web Store & Firefox AMO Packaging (`.github/workflows/release-please.yml`, `release-please-config.json`, `Makefile`)**:
-  - Automate reproducible extension and Obsidian plugin ZIP builds (`make build-extension`, `make build-obsidian-plugin`), version-parity checks across Python, extension, and Obsidian manifests, and release asset uploads alongside PyPI wheels.
-
-**Exit Criteria**: Obsidian plugin triggers `reels-sync serve` endpoints from within a vault pane, and release tags publish reproducible browser extension bundles alongside PyPI wheels.
-
-## v1.4.0 (Planned - Multi-Vault Profiles, Long-Form Media, and Concept Dedupe)
-
-Focus: Support separate vaults/work-vs-personal profiles, handle longer YouTube/podcast captures, and prevent semantic near-duplicate notes.
-
-- **Named Vault Profiles (`core/config.py`, `interfaces/cli.py`)**:
-  - Support multiple named `profiles:` inside `config.yaml` (vault path, allowed folders, provider defaults, custom template) selectable via `reels-sync --profile <name>`.
-- **Long-Form YouTube & Podcast Chunking (`pipeline/extractor.py`, `pipeline/synthesizer.py`)**:
-  - Split long transcripts by YouTube chapters or token windows before synthesis, merging extracted insights into linked atomic notes instead of truncating at `max_input_chars`.
-- **Near-Duplicate Concept Detection (`vault/search.py`, `interfaces/cli.py`)**:
-  - Add `reels-sync dedupe [--threshold 0.88] [--dry-run]` using `sources/.embeddings.sqlite` vectors to flag overlapping notes and propose clean merge targets or reciprocal links.
-
-**Exit Criteria**: Users can switch vaults cleanly with `--profile`, chunk long-form videos without truncation loss, and identify near-duplicate notes via `reels-sync dedupe --dry-run`.
-
-## v1.5.0 (Planned - Local Web Dashboard and Watch Daemon)
-
-Focus: Zero-terminal local observability and built-in queue watching without OS scheduler boilerplate.
-
-- **Minimal Local Web Dashboard (`interfaces/http_server.py`)**:
-  - Serve a lightweight local status UI at `GET /` on `reels-sync serve` showing queue health, failed-item error traces, one-click retry/reprocess triggers, and recent notes.
-- **Built-in Watch Daemon (`interfaces/cli.py`)**:
-  - Add `reels-sync watch [--interval 30]` to poll `inbox/reels-queue.jsonl` and auto-process newly ingested URLs on a debounced schedule without external cron, `launchd`, or `systemd` configuration.
 - **Obsidian Community Plugin Store Submission (`obsidian-plugin/`)**:
-  - Mirror `obsidian-plugin/` into a dedicated public GitHub repository (`obsidian-reels-wiki`) with root `versions.json`, publish a bare SemVer tag release (`X.Y.Z` without `v` prefix) attaching standalone `main.js`, `manifest.json`, and `styles.css` assets, and submit via `https://community.obsidian.md/account/plugins`.
-- **Edge Ingest Front Door (Cloudflare Worker + Neon/Supabase + `reels-sync pull`)**:
-  - Ship an optional lightweight Cloudflare Worker + Postgres (Neon/Supabase) edge intake template so mobile/Apple Shortcuts shares queue 24/7 while the Mac is asleep, and `reels-sync pull` / `reels-sync watch` auto-pulls from a residential home IP when awake—avoiding datacenter `yt-dlp` IP blocks with zero lost shares.
+  - Mirror `obsidian-plugin/` into a dedicated public repository (`obsidian-reels-wiki`) with root `versions.json`, publish a bare SemVer tag (`X.Y.Z` without `v` prefix) with standalone `main.js`, `manifest.json`, and `styles.css`, and submit to the Obsidian Community Plugin directory.
+- **Browser Extension Store Parity (`extension/`)**:
+  - Maintain reproducible builds and store submissions for Chrome Web Store, Firefox AMO, and Safari Web Extension with minimum browser permissions and M2 pairing auth.
+- **Python Plugin Entry Points (`pyproject.toml`, `providers/`, `extractors/`)**:
+  - Discover third-party extractors and synthesis providers via `importlib.metadata` entry points (`reels_wiki.extractors`, `reels_wiki.providers`) without modifying core modules.
+- **Vault Knowledge Graph Export (`knowledge/graph.py`, `interfaces/cli.py`)**:
+  - Add `reels-sync graph --format json|mermaid|svg` to export topic clusters, orphan notes, and citation hubs.
+- **Extended Importers & Exporters (P2)**:
+  - Add Podcast/RSS feed ingestion, browser Bookmark HTML import, automatic translation, Notion and Logseq export adapters, and shareable knowledge cards.
+- **README V2 & Website V2 (`README.md`, `site/`)**:
+  - Streamline `README.md` around a 15-second demo GIF, single-command install, before/after note output, privacy model, and published benchmark results.
+  - Add a zero-backend interactive demo on the website (`/demo`) powered by bundled artifacts showing video -> transcript -> atomic notes -> knowledge graph.
 
-**Exit Criteria**: Opening `http://127.0.0.1:8765/` renders live queue state safely behind optional token auth, and `reels-sync watch` processes newly captured URLs automatically in foreground/Docker containers.
+**Exit Criteria**: Third-party providers register via `entry_points`, `reels-sync graph` exports offline topology maps, the Obsidian plugin is submitted to the Community Store, and the website interactive demo runs without a server.
 
-## v2.0.0 (Future - Plugin Entry Points and Knowledge Graph Export)
+## Sprint 1 Engineering Backlog
 
-Focus: Extensible third-party providers/extractors and periodic graph audits.
+Immediate, self-contained tasks covering `M1` and the foundation of `M2`/`M3`:
 
-- **Python Plugin Entry Points (`pyproject.toml`, `pipeline/`)**:
-  - Discover third-party extractors and LLM synthesis providers via standard `importlib.metadata` entry points (`reels_wiki.extractors`, `reels_wiki.providers`) without editing core modules.
-- **Vault Knowledge Graph Export (`vault/graph.py`, `interfaces/cli.py`)**:
-  - Add `reels-sync graph --format json|mermaid|svg` to export topic clusters, orphan notes, and citation hubs for vault hygiene reviews.
+| ID | Priority | Status | Task | Milestone |
+| :--- | :--- | :--- | :--- | :--- |
+| `RW-001` | P0 | Done | Repository rename migration (`reels-secretary` -> `reels-wiki`) | M1 |
+| `RW-002` | P0 | Done | Release version parity validation across all manifests and docs | M1 |
+| `RW-003` | P0 | Done | Clean installation smoke tests in CI | M1 |
+| `RW-004` | P1 | Done | Split optional provider and feature dependencies in `pyproject.toml` | M1 |
+| `RW-005` | P1 | Done | Expand CI matrix to macOS and Windows | M1 |
+| `RW-006` | P0 | Done | HTTP authentication hardening (default-on auth, loopback session token) | M2 |
+| `RW-007` | P0 | Done | CORS Origin allowlist and Host header validation (DNS rebinding) | M2 |
+| `RW-008` | P0 | Done | Secret and sensitive error redaction across logs and HTTP responses | M2 |
+| `RW-009` | P0 | Done | Shared vault lock and concurrency tests for `process` and `reprocess` | M2 |
+| `RW-010` | P0 | Done | Vault user-content preservation via managed generated-content blocks | M2 |
+| `RW-011` | P0 | Planned | SQLite Queue Engine V2 Architecture Decision Record (ADR) | M2 |
+| `RW-012` | P0 | Planned | SQLite queue engine and lossless JSONL migration implementation | M2 |
+| `RW-013` | P0 | Planned | Crash recovery and lease expiration regression tests | M2 |
+| `RW-014` | P1 | Done | Embedding cache invalidation (`model_id` + SHA-256 hash) | M2 |
+| `RW-015` | P1 | Done | Zero-credential `reels-sync demo` command | M1 |
+| `RW-016` | P1 | Planned | README quickstart redesign | M7 |
+| `RW-017` | P1 | Planned | Artifact schema V2 design (backward-compatible with v1) | M3 |
+| `RW-018` | P1 | Planned | Extraction and synthesis benchmark corpus scaffold | M4 |
+| `RW-019` | P1 | Planned | Timestamped `EvidenceSegment` data contract | M3 |
+| `RW-020` | P1 | Planned | Provider and extractor base interface contract | M3 |
 
-**Exit Criteria**: External packages register custom providers cleanly via `entry_points`, and `reels-sync graph` builds complete vault topology maps offline.
+## Target Quality & Product Benchmarks (Goals)
+
+These are target engineering goals to be measured and verified in the M4 benchmark harness and CI, not current production measurements:
+
+| Metric | Target Goal |
+| :--- | :--- |
+| Time to first generated note (new user) | <= 60 seconds |
+| Offline `reels-sync demo` success rate | >= 99% |
+| Processing success on reachable media sources | >= 95% |
+| Data loss from duplicate or concurrent jobs | 0 |
+| Unsupported AI claim rate (benchmark corpus) | < 5% |
+| Test coverage on critical pipeline/storage/security modules | >= 90% |
+| Keyword search latency (p95 on 10,000 notes) | < 200 ms |
 
 ## Non-Goals
 
-To keep `reels-wiki` predictable and local-first, the project explicitly avoids:
+To keep `reels-wiki` predictable, local-first, and maintainable, the project explicitly avoids:
 
-- **Hosted SaaS Backend**: Processing, keys, and vault state remain on the user's machine.
+- **Hosted SaaS Backend**: Processing, API keys, and vault state remain on the user's machine.
+- **Microservices or Kubernetes**: A modular monolith with local SQLite and background workers is the target architecture.
+- **Mandatory External Graph Databases (Neo4j)**: SQLite and Markdown wikilinks cover local graph needs without external database ops.
 - **Instagram Anti-Bot Bypass**: The pipeline relies on standard `yt-dlp` sessions and user-supplied browser cookies rather than automated login or CAPTCHA solving.
 - **Media Archival in Obsidian**: Video and audio files stay in temporary directories and are never copied into the Obsidian vault; only structured JSON artifacts and Markdown notes persist.
+- **Custom LLM Training**: Rely on interchangeable cloud and local models rather than training bespoke weights.
+- **Multi-Agent AI Orchestration**: Deterministic extraction and validation pipelines are preferred over autonomous multi-agent loops for reliability and cost predictability.
+- **20+ Social Platform Sprawl**: Prioritize extraction fidelity on core video/audio sources over shallow support for dozens of brittle platforms.
+- **Native iOS/Android Apps (Near-Term)**: Existing mobile capture channels (Telegram bot, Apple Shortcuts, Edge Ingest Front Door) cover mobile intake without maintaining native mobile codebases.
+- **Paywalling Security or Data Portability**: Core local processing, security hardening, and full access to user data remain free and open-source under MIT.

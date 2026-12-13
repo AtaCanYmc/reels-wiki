@@ -53,3 +53,34 @@ def normalize_key(text: str) -> str:
 def one_line(text: str, limit: int = 160) -> str:
     text = re.sub(r"\s+", " ", text or "").strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"\bgsk_[A-Za-z0-9_-]{8,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{10,}\b"),
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}"),
+    re.compile(r"(?i)(\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s,;\"']+)"),
+)
+_SECRET_ENV_VARS = ("GROQ_API_KEY", "GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "REELS_WIKI_HTTP_TOKEN")
+
+
+def redact_secrets(text: str, extra_secrets: list[str] | None = None) -> str:
+    """Mask API keys, bearer tokens, and configured env secrets in logs or HTTP error strings."""
+    if not text:
+        return text
+    out = _SECRET_PATTERNS[0].sub("[REDACTED_GROQ_KEY]", text)
+    out = _SECRET_PATTERNS[1].sub("[REDACTED_GEMINI_KEY]", out)
+    out = _SECRET_PATTERNS[2].sub("Bearer [REDACTED]", out)
+    out = _SECRET_PATTERNS[3].sub(r"\1[REDACTED]", out)
+
+    literals: list[str] = []
+    for var in _SECRET_ENV_VARS:
+        val = os.getenv(var, "").strip()
+        if len(val) >= 6:
+            literals.append(val)
+    for secret in extra_secrets or []:
+        if secret and len(secret) >= 6:
+            literals.append(secret)
+    for lit in literals:
+        out = out.replace(lit, "[REDACTED]")
+    return out

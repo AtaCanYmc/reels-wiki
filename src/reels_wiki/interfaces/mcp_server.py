@@ -6,7 +6,10 @@ from typing import Any
 try:
     from mcp.server.mcpserver import MCPServer as FastMCP
 except ImportError:
-    from mcp.server.fastmcp import FastMCP  # type: ignore[no-redef,attr-defined]
+    try:
+        from mcp.server.fastmcp import FastMCP  # type: ignore[no-redef,attr-defined]
+    except ImportError:
+        FastMCP = None  # type: ignore[assignment,misc]
 
 from ..core.config import Config, load_config
 from ..ingestion.ig_export import import_ig_export as _import_ig_export
@@ -15,7 +18,9 @@ from ..pipeline.runner import process_queue, reprocess
 from ..vault.search import search_vault
 
 
-def create_mcp_server(default_cfg: Config | None = None) -> FastMCP:
+def create_mcp_server(default_cfg: Config | None = None) -> Any:
+    if FastMCP is None:
+        raise RuntimeError("MCP support is not installed. Run: pip install 'reels-wiki[mcp]'")
     base_cfg = default_cfg or load_config()
     mcp = FastMCP("reels-wiki")
 
