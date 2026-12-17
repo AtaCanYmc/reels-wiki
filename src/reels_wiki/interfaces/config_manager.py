@@ -148,7 +148,7 @@ def _file_info(mf: ManagedFile) -> dict[str, Any]:
         return info
     st = p.stat()
     mode = stat.S_IMODE(st.st_mode)
-    info.update(exists=True, size=st.st_size, mode=oct(mode),
+    info.update(exists=True, size=st.st_size, mode=format(mode, "03o"),
                 modified=datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds"))
     try:
         info["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
@@ -678,7 +678,8 @@ def schema_view(paths: SetupPaths, runtime: Config | None) -> dict[str, Any]:
         if f["kind"] == "complex":
             row["value"] = None
             row["has_value"] = in_file
-        if runtime_data is not None and not f["secret"] and f["kind"] != "complex":
+        placeholder_vault = f["path"] == "vault_path" and runtime is not None and not runtime.has_vault
+        if runtime_data is not None and not f["secret"] and f["kind"] != "complex" and not placeholder_vault:
             row["runtime"] = _get(runtime_data, f["path"])[1]
         if f["secret"]:
             row["set"] = bool(in_file and value)
@@ -873,14 +874,14 @@ def apply_changes(text: str, changes: Any) -> tuple[str, bool]:
 
 
 # ---------------------------------------------------------------------------------------------- diff, change summary
-def _masked_diff(file_id: str, old: str | None, new: str, label: str) -> str:
+def _masked_diff(file_id: str, old: str | None, new: str, label: str, names: tuple[str, str] = ("saved", "edited")) -> str:
     old_m = mask_text(file_id, old or "")[0] if old else ""
     new_m = mask_text(file_id, new)[0]
     if old_m is None or new_m is None:
         return "(diff hidden: a credential in this file could not be masked)"
     secrets = _secret_values(file_id, old) + _secret_values(file_id, new)
     diff = difflib.unified_diff(old_m.splitlines(keepends=True), new_m.splitlines(keepends=True),
-                                fromfile=f"{label} (saved)", tofile=f"{label} (edited)", n=2)
+                                fromfile=f"{label} ({names[0]})", tofile=f"{label} ({names[1]})", n=2)
     return _scrub("".join(diff), secrets)
 
 
@@ -1151,7 +1152,8 @@ def version_diff(paths: SetupPaths, version_id: Any) -> dict[str, Any]:
     old = p.read_text(encoding="utf-8", errors="replace")
     current = _read(mf)
     out = {"file": mf.id, "version": version_id, "current_sha256": _sha256_text(current),
-           "diff": _masked_diff(mf.id, current, old, mf.label), "changes": _changed_keys(mf.id, current, old)}
+           "diff": _masked_diff(mf.id, current, old, mf.label, ("current", "this version")),
+           "changes": _changed_keys(mf.id, current, old)}
     out["validation"] = validate_env_text(old) if mf.id == "env" else validate_config_text(old, environ=_preview_environ(paths, None))
     return out
 

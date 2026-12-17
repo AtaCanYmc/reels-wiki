@@ -135,6 +135,7 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/library/items/<item_id>` | One item with citations |
 | `GET /v1/system/health`, `/config`, `/providers`, `/storage`, `/logs` | Read-only diagnostics for the [Developer Studio](studio.md) |
 | `GET /v1/setup/state`, `/v1/setup/diagnostics`; `POST /v1/setup/validate`, `/providers/test`, `/apply`, `/verify` | The Studio [setup wizard](studio.md#setup-wizard) |
+| `GET /v1/config/state`, `/file`, `/schema`, `/environment`, `/conflicts`, `/history`; `POST /v1/config/preview`, `/save`, `/secrets`, `/rollback`, `/reload` | The Studio [configuration manager](studio.md#configuration-manager) (local clients only by default) |
 | `GET /v1/queue/jobs`, `/v1/queue/jobs/<shortcode>`, `.../events` | Queue jobs with lease state and event history (Studio Queue Inspector) |
 | `GET /v1/tasks`, `/v1/tasks/<task_id>` | Background tasks started from the Studio |
 | `GET /v1/library/search/explain`, `/v1/library/eval` | Query explain and the retrieval gate on the bundled corpus (Studio Search Workbench); `/v1/library/search` also takes `include_rejected=1` |

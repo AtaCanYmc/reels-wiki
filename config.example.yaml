@@ -54,6 +54,7 @@ mock:
 
 http:
   write_api: false           # true enables the Studio write routes (capture, tasks, requeue, review); loopback origins only
+  config_editor: local       # Studio configuration manager: local (this computer + token), remote (token) or off
 
 # Token prices for run cost in the Studio (USD per million tokens). Keys: provider:model, model or provider.
 # Without a matching entry a run costs 0. Only synthesis reports tokens, so only synthesis is priced.

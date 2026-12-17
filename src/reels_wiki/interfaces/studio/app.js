@@ -1,4 +1,6 @@
 // reels-wiki Studio. Builds every element with textContent: no data is ever parsed as HTML.
+import { initConfigPanel, loadConfigPanel } from './config.js';
+
 const TOKEN_KEY = 'reels-wiki-studio-token';
 const $ = (id) => document.getElementById(id);
 
@@ -267,6 +269,19 @@ const PANEL_HELP = {
     ],
     cli: [['reels-sync library search "query" --include-rejected', 'search including rejected items']],
     api: ['/v1/library/items?review_status=unreviewed', '/v1/library/items/<item_id>', '/v1/library/items/<item_id>/reviews'],
+  },
+  config: {
+    intro: 'Edit config.yaml and the .env beside it from one place: a form for every setting, raw editors with live validation, API keys, where each environment value comes from, and a history you can roll back.',
+    concepts: [
+      ['Approved files', 'only the config.yaml reels-wiki loads and the .env next to it. No other path can be read or written from here.'],
+      ['Masked secrets', 'credentials arrive as ********. Leave the mask in place to keep the stored value; type a new one to replace it.'],
+      ['Review first', 'every save shows the before/after diff and validation and needs your confirmation. A backup is kept before each write.'],
+      ['Precedence', 'environment variables win over .env, and REELS_WIKI_VAULT / REELS_WIKI_LIBRARY win over config.yaml. Conflicts are listed at the top.'],
+      ['Reload or restart', 'reels-sync studio can reload itself on the saved files; other servers (serve, telegram, mcp) need a restart.'],
+      ['Who can use it', 'http.config_editor: local (default) answers only on this computer and needs the token. Saving also needs http.write_api or reels-sync studio --setup.'],
+    ],
+    cli: [['reels-sync studio --setup', 'start the Studio with saving enabled for the setup wizard and this page'], ['reels-sync doctor', 'check the saved configuration']],
+    api: ['/v1/config/state', '/v1/config/file?file=config', '/v1/config/schema', '/v1/config/environment', '/v1/config/conflicts', '/v1/config/history?file=env'],
   },
   search: {
     intro: 'Search the Knowledge Library and see exactly how the query was read and why each result matched.',
@@ -1455,7 +1470,7 @@ async function bootstrap() {
   showPanel(currentPanel);
 }
 
-const PANELS = new Map(Object.entries({ setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
+const PANELS = new Map(Object.entries({ setup: loadSetup, config: loadConfigPanel, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   // A Map, not a plain object: names such as 'toString' from the address bar must not resolve to a function.
@@ -1535,6 +1550,9 @@ function init() {
   $('s-gate').addEventListener('click', runGate);
   applyWriteApi(false);
   bindSetup();
+  $('w-config').addEventListener('click', () => { readForm(); persistDraft(); showPanel('config'); });
+  initConfigPanel({ el, $, api, setStatus, showError, errorBox, copyable, table, loading, waitForRestart, showPanel,
+    hasPanel: (name) => PANELS.has(name) });
   // reels-sync studio prints the page URL with #token=...; the fragment never reaches the server or its logs.
   const m = location.hash.match(/^#token=([A-Za-z0-9_\-.~]{8,256})$/);
   if (m) { sessionStorage.setItem(TOKEN_KEY, m[1]); history.replaceState(null, '', location.pathname); }
