@@ -14,6 +14,7 @@ from ..ingestion.queue_manager import QueueManager
 from ..vault.context import VaultContext
 from ..vault.writer import write_synthesis
 from .extractor import ExtractionError, artifact_path, extract_reel, load_artifact, save_artifact
+from .lease import LeaseKeeper, LeaseLost, classify_error, worker_id
 from .synthesizer import synthesize
 
 Progress = Callable[[dict], None]
@@ -32,6 +33,75 @@ def _acquire_process_lock(vault_path: Path) -> FileLock | None:
     return lock
 
 
+def _keeper(cfg: Config, queue: QueueManager) -> LeaseKeeper | None:
+    if not cfg.queue.fencing:
+        return None
+    return LeaseKeeper(queue, ttl_seconds=cfg.queue.lease_ttl_seconds, interval_seconds=cfg.queue.heartbeat_seconds)
+
+
+def _start(cfg: Config, queue: QueueManager, sc: str, keeper: LeaseKeeper | None) -> str | None | bool:
+    """Mark ``sc`` as processing. Fenced: claim and register the token (``False`` if another lease holds it)."""
+    if keeper is None:
+        queue.update_status(sc, "processing", count_attempt=True)
+        return None
+    token = queue.claim(sc, worker_id(), ttl_seconds=cfg.queue.lease_ttl_seconds)
+    if token is None:
+        return False
+    keeper.add(sc, token)
+    return token
+
+
+def _busy(sc: str) -> dict:
+    return {"status": "failed", "shortcode": sc, "error": "job is leased by another worker; left untouched", "downloaded": False}
+
+
+def _record_failure(queue: QueueManager, sc: str, exc: BaseException, token: str | None, downloaded: bool) -> dict:
+    """Record a per-item failure. Fenced: retryable errors are rescheduled; a lost lease writes nothing."""
+    message = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, LeaseLost):
+        return {"status": "failed", "shortcode": sc, "error": f"lease lost, result discarded: {message}"[:500],
+                "downloaded": downloaded, "lease_lost": True}
+    try:
+        if token is None:
+            queue.update_status(sc, "failed", error=message)
+        else:
+            queue.update_status(sc, "failed", error=message, lease_token=token, error_class=classify_error(exc))
+    except LeaseLost:
+        return {"status": "failed", "shortcode": sc, "error": f"lease lost, result discarded: {message}"[:500],
+                "downloaded": downloaded, "lease_lost": True}
+    return {"status": "failed", "shortcode": sc, "error": message[:500], "downloaded": downloaded}
+
+
+def _checkpoint(keeper: LeaseKeeper | None, sc: str) -> None:
+    if keeper is not None:
+        keeper.check(sc)
+
+
+def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelArtifact, syn, token: str | None,
+           downloaded: bool, keeper: LeaseKeeper | None) -> dict:
+    sc = item.shortcode
+    if artifact.synthesis_metrics is not None:
+        _checkpoint(keeper, sc)
+        save_artifact(cfg.vault_path, artifact)
+    _checkpoint(keeper, sc)
+    result = write_synthesis(
+        queue,
+        _ctx(cfg),
+        artifact,
+        syn,
+        overwrite_path=item.note_path,
+        template_path=cfg.template_path,
+        enable_backlinks=cfg.enable_backlinks,
+        lease_token=token,
+    )
+    result["warnings"] = artifact.warnings
+    result["steps"] = artifact.steps_used
+    result["downloaded"] = downloaded
+    if artifact.synthesis_metrics is not None:
+        result["synthesis_metrics"] = artifact.synthesis_metrics.model_dump()
+    return result
+
+
 def process_item(
     cfg: Config,
     queue: QueueManager,
@@ -39,42 +109,115 @@ def process_item(
     *,
     re_extract: bool = False,
     reuse_artifact_only: bool = False,
+    keeper: LeaseKeeper | None = None,
 ) -> dict:
-    """Process one queue item end-to-end. Never raises: failures are recorded as ``failed`` in the queue."""
+    """Process one queue item end-to-end. Never raises: failures are recorded as ``failed`` in the queue.
+
+    With ``queue.fencing`` on, the job is claimed under a fencing token, the lease is kept alive by
+    ``keeper`` and every write is checked against the token first.
+    """
+    own_keeper = keeper is None and cfg.queue.fencing
+    if own_keeper:
+        keeper = _keeper(cfg, queue)
+        assert keeper is not None
+        keeper.start()
     sc = item.shortcode
-    queue.update_status(sc, "processing", count_attempt=True)
     downloaded = False
+    token: str | None = None
     try:
+        started = _start(cfg, queue, sc, keeper)
+        if started is False:
+            return _busy(sc)
+        token = started if isinstance(started, str) else None
         artifact = None if re_extract else load_artifact(cfg.vault_path, sc)
         if artifact is None:
             if reuse_artifact_only:
                 raise ExtractionError(f"No stored artifact for {sc} (sources/reels/{sc}.json); cannot reprocess offline")
             artifact = extract_reel(item.url, sc, cfg)
+            _checkpoint(keeper, sc)
             save_artifact(cfg.vault_path, artifact)
             downloaded = True
-        ctx = _ctx(cfg)
-        syn = synthesize(artifact, ctx, cfg)
-        if artifact.synthesis_metrics is not None:
-            save_artifact(cfg.vault_path, artifact)
-        result = write_synthesis(
-            queue,
-            ctx,
-            artifact,
-            syn,
-            overwrite_path=item.note_path,
-            template_path=cfg.template_path,
-            enable_backlinks=cfg.enable_backlinks,
-        )
-        result["warnings"] = artifact.warnings
-        result["steps"] = artifact.steps_used
-        result["downloaded"] = downloaded
-        if artifact.synthesis_metrics is not None:
-            result["synthesis_metrics"] = artifact.synthesis_metrics.model_dump()
-        return result
+        syn = synthesize(artifact, _ctx(cfg), cfg)
+        return _write(cfg, queue, item, artifact, syn, token, downloaded, keeper)
     except Exception as exc:  # noqa: BLE001 - one bad reel must not stop the batch
-        message = f"{type(exc).__name__}: {exc}"
-        queue.update_status(sc, "failed", error=message)
-        return {"status": "failed", "shortcode": sc, "error": message[:500], "downloaded": downloaded}
+        return _record_failure(queue, sc, exc, token, downloaded)
+    finally:
+        if keeper is not None:
+            keeper.remove(sc)
+        if own_keeper and keeper is not None:
+            keeper.stop()
+
+
+def _tally(summary: dict, result: dict, on_event: Progress | None) -> None:
+    summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
+    summary["results"].append(result)
+    if on_event:
+        on_event(result)
+
+
+def _run_items(
+    cfg: Config,
+    queue: QueueManager,
+    items: list[QueueItem],
+    summary: dict,
+    *,
+    re_extract: bool,
+    workers: int,
+    on_event: Progress | None,
+    keeper: LeaseKeeper | None,
+) -> dict:
+    if workers <= 1 or len(items) <= 1:
+        for n, item in enumerate(items):
+            result = process_item(cfg, queue, item, re_extract=re_extract, keeper=keeper)
+            _tally(summary, result, on_event)
+            if result.get("downloaded") and n < len(items) - 1 and cfg.delay_seconds:
+                time.sleep(cfg.delay_seconds)
+        return summary
+
+    # Stage 1 (serial): respect per-host delay_seconds on extraction.
+    extracted: list[tuple[QueueItem, RawReelArtifact, bool, str | None]] = []
+    last_downloaded = False
+    for item in items:
+        if last_downloaded and cfg.delay_seconds:
+            time.sleep(cfg.delay_seconds)
+        last_downloaded = False
+        sc = item.shortcode
+        token: str | None = None
+        downloaded = False
+        try:
+            started = _start(cfg, queue, sc, keeper)
+            if started is False:
+                _tally(summary, _busy(sc), on_event)
+                continue
+            token = started if isinstance(started, str) else None
+            artifact = None if re_extract else load_artifact(cfg.vault_path, sc)
+            if artifact is None:
+                artifact = extract_reel(item.url, sc, cfg)
+                _checkpoint(keeper, sc)
+                save_artifact(cfg.vault_path, artifact)
+                downloaded = True
+                last_downloaded = True
+            extracted.append((item, artifact, downloaded, token))
+        except Exception as exc:  # noqa: BLE001
+            if keeper is not None:
+                keeper.remove(sc)
+            _tally(summary, _record_failure(queue, sc, exc, token, downloaded), on_event)
+
+    # Stage 2 (concurrent): run synthesis in bounded worker pool; keep vault writes serial below.
+    ctx = _ctx(cfg)
+    with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
+        futures = [(item, artifact, dl, tok, pool.submit(synthesize, artifact, ctx, cfg)) for item, artifact, dl, tok in extracted]
+        for item, artifact, dl, tok, fut in futures:
+            sc = item.shortcode
+            try:
+                result = _write(cfg, queue, item, artifact, fut.result(), tok, dl, keeper)
+            except Exception as exc:  # noqa: BLE001
+                result = _record_failure(queue, sc, exc, tok, dl)
+            finally:
+                if keeper is not None:
+                    keeper.remove(sc)
+            _tally(summary, result, on_event)
+    return summary
 
 
 def process_queue(
@@ -104,77 +247,15 @@ def process_queue(
             summary["results"] = [{"shortcode": i.shortcode, "url": i.url, "status": i.status} for i in items]
             return summary
 
-        if workers <= 1 or len(items) <= 1:
-            for n, item in enumerate(items):
-                result = process_item(cfg, queue, item, re_extract=re_extract)
-                summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
-                summary["results"].append(result)
-                if on_event:
-                    on_event(result)
-                if result.get("downloaded") and n < len(items) - 1 and cfg.delay_seconds:
-                    time.sleep(cfg.delay_seconds)
-            return summary
-
-        # Stage 1 (serial): respect per-host delay_seconds on extraction.
-        extracted: list[tuple[QueueItem, RawReelArtifact, bool]] = []
-        last_downloaded = False
-        for item in items:
-            if last_downloaded and cfg.delay_seconds:
-                time.sleep(cfg.delay_seconds)
-            last_downloaded = False
-            sc = item.shortcode
-            queue.update_status(sc, "processing", count_attempt=True)
-            try:
-                artifact = None if re_extract else load_artifact(cfg.vault_path, sc)
-                downloaded = False
-                if artifact is None:
-                    artifact = extract_reel(item.url, sc, cfg)
-                    save_artifact(cfg.vault_path, artifact)
-                    downloaded = True
-                    last_downloaded = True
-                extracted.append((item, artifact, downloaded))
-            except Exception as exc:  # noqa: BLE001
-                msg = f"{type(exc).__name__}: {exc}"
-                queue.update_status(sc, "failed", error=msg)
-                fail = {"status": "failed", "shortcode": sc, "error": msg[:500], "downloaded": False}
-                summary["failed"] += 1
-                summary["results"].append(fail)
-                if on_event:
-                    on_event(fail)
-
-        # Stage 2 (concurrent): run synthesis in bounded worker pool; keep vault writes serial below.
-        ctx = _ctx(cfg)
-        with ThreadPoolExecutor(max_workers=max(workers, 1)) as pool:
-            futures = [(item, artifact, dl, pool.submit(synthesize, artifact, ctx, cfg)) for item, artifact, dl in extracted]
-            for item, artifact, dl, fut in futures:
-                sc = item.shortcode
-                try:
-                    syn = fut.result()
-                    if artifact.synthesis_metrics is not None:
-                        save_artifact(cfg.vault_path, artifact)
-                    result = write_synthesis(
-                        queue,
-                        _ctx(cfg),
-                        artifact,
-                        syn,
-                        overwrite_path=item.note_path,
-                        template_path=cfg.template_path,
-                        enable_backlinks=cfg.enable_backlinks,
-                    )
-                    result["warnings"] = artifact.warnings
-                    result["steps"] = artifact.steps_used
-                    result["downloaded"] = dl
-                    if artifact.synthesis_metrics is not None:
-                        result["synthesis_metrics"] = artifact.synthesis_metrics.model_dump()
-                except Exception as exc:  # noqa: BLE001
-                    msg = f"{type(exc).__name__}: {exc}"
-                    queue.update_status(sc, "failed", error=msg)
-                    result = {"status": "failed", "shortcode": sc, "error": msg[:500], "downloaded": dl}
-                summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
-                summary["results"].append(result)
-                if on_event:
-                    on_event(result)
-        return summary
+        keeper = _keeper(cfg, queue)
+        if keeper is not None:
+            keeper.start()
+        try:
+            return _run_items(cfg, queue, items, summary, re_extract=re_extract, workers=workers,
+                              on_event=on_event, keeper=keeper)
+        finally:
+            if keeper is not None:
+                keeper.stop()
     finally:
         lock.release()
 
@@ -200,16 +281,21 @@ def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bo
         else:
             targets = list(shortcodes or [])
         summary: dict = {"selected": len(targets), "processed": 0, "skipped": 0, "failed": 0, "results": []}
-        for sc in targets:
-            item = known.get(sc)
-            if item is None:
-                result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
-            else:
-                result = process_item(cfg, queue, item, reuse_artifact_only=True)
-            summary[{"processed": "processed", "skipped": "skipped"}.get(result["status"], "failed")] += 1
-            summary["results"].append(result)
-            if on_event:
-                on_event(result)
+        keeper = _keeper(cfg, queue)
+        if keeper is not None:
+            keeper.start()
+        try:
+            for sc in targets:
+                item = known.get(sc)
+                if item is None:
+                    result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
+                else:
+                    # Fenced mode: reprocess claims the job like process does (decision D11).
+                    result = process_item(cfg, queue, item, reuse_artifact_only=True, keeper=keeper)
+                _tally(summary, result, on_event)
+        finally:
+            if keeper is not None:
+                keeper.stop()
         return summary
     finally:
         lock.release()
