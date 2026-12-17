@@ -258,7 +258,74 @@ def get_evidence(store: LibraryStore, evidence_id: str) -> dict[str, Any] | None
     return _wrap(evidence=ev, source=source, captures=captures, artifacts=artifacts, run=run, cited_by=cited_by)
 
 
+_SUMMARY_STAGES = ("fixture", "metadata", "subtitles", "whisper", "vision", "synthesize")
+
+
+def _run_engine(kind: str, mode: str | None, stages: list[Any]) -> tuple[str, bool]:
+    """What did the work: the extraction mode for extract runs, ``provider:model`` for synthesis. Mock runs
+    (fixture extraction, mock provider) are flagged so the Studio can set them beside real ones."""
+    dicts = [s for s in stages if isinstance(s, dict)]
+    names = [str(s.get("stage") if isinstance(s, dict) else s) for s in stages]
+    if kind == "extract":
+        mock = "fixture" in names
+        return ("mock fixture" if mock else (mode or "unknown")), mock
+    first = dicts[0] if dicts else {}
+    provider, model = first.get("provider"), first.get("model")
+    engine = ":".join(str(x) for x in (provider, model) if x) or "unknown"
+    return engine, provider == "mock"
+
+
+def run_metrics(store: LibraryStore, *, limit: int | None = 2000) -> dict[str, Any]:
+    """Studio S8: the latest ``limit`` runs grouped by kind and engine, with mean wall time, mean time per stage,
+    token totals and cost. Runs without a recorded duration (older runs, backfill) count toward ``runs`` only."""
+    lim = max(1, min(int(limit if limit is not None else 2000), 10000))
+    if not store.exists():
+        return _wrap(runs_scanned=0, groups=[])
+    with closing(store._connect()) as conn:
+        rows = conn.execute(
+            "SELECT kind, extraction_mode, stages_json, tokens_in, tokens_out, cost_micros, duration_ms, status "
+            "FROM processing_runs ORDER BY started_at DESC, run_id LIMIT ?",
+            (lim,),
+        ).fetchall()
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for kind, mode, stages_json, t_in, t_out, cost, dur, status in rows:
+        try:
+            stages = json.loads(stages_json or "[]")
+        except ValueError:
+            stages = []
+        engine, mock = _run_engine(kind, mode, stages if isinstance(stages, list) else [])
+        g = groups.setdefault((kind, engine), {
+            "kind": kind, "engine": engine, "mock": mock, "runs": 0, "failed": 0, "timed_runs": 0, "_dur": [],
+            "tokens_in": 0, "tokens_out": 0, "cost_micros": 0, "_stage": {},
+        })
+        g["runs"] += 1
+        g["failed"] += int(status != "committed")
+        g["tokens_in"] += int(t_in or 0)
+        g["tokens_out"] += int(t_out or 0)
+        g["cost_micros"] += int(cost or 0)
+        if dur is not None:
+            g["timed_runs"] += 1
+            g["_dur"].append(int(dur))
+        for st in stages if isinstance(stages, list) else []:
+            if isinstance(st, dict) and isinstance(st.get("ms"), int):
+                key = str(st.get("stage", "")).split(":", 1)[0]
+                g["_stage"].setdefault(key, []).append(st["ms"])
+    out = []
+    for g in groups.values():
+        durs = sorted(g.pop("_dur"))
+        per_stage = g.pop("_stage")
+        g["avg_duration_ms"] = round(sum(durs) / len(durs)) if durs else None
+        g["p50_duration_ms"] = durs[len(durs) // 2] if durs else None
+        g["max_duration_ms"] = durs[-1] if durs else None
+        g["avg_stage_ms"] = {k: round(sum(v) / len(v)) for k, v in sorted(
+            per_stage.items(), key=lambda kv: _SUMMARY_STAGES.index(kv[0]) if kv[0] in _SUMMARY_STAGES else 99)}
+        g["avg_cost_micros"] = round(g["cost_micros"] / g["runs"]) if g["runs"] else 0
+        out.append(g)
+    out.sort(key=lambda g: (g["kind"], not g["mock"], g["engine"]))
+    return _wrap(runs_scanned=len(rows), groups=out)
+
+
 __all__ = [
     "API_VERSION", "LIFECYCLES", "REVIEW_STATUSES", "explain_search", "get_evidence", "get_item", "get_run", "get_source",
-    "item_reviews", "list_items", "list_runs", "list_sources", "search_library",
+    "item_reviews", "list_items", "list_runs", "list_sources", "run_metrics", "search_library",
 ]

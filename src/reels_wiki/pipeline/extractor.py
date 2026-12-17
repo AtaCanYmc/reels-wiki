@@ -498,8 +498,12 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     if cfg.mock.enabled:
         from ..extractors.fixture import fixture_artifact  # lazy: the extractors package imports this module
 
-        return fixture_artifact(url, shortcode, cfg)
+        t0 = time.perf_counter()
+        fixture = fixture_artifact(url, shortcode, cfg)
+        fixture.record_stage("fixture", (time.perf_counter() - t0) * 1000)
+        return fixture
     ecfg = cfg.extraction
+    mark = time.perf_counter()
     mode = ecfg.mode
 
     # Step 1: metadata & caption (free, no media download)
@@ -517,6 +521,14 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         upload_date=info.get("upload_date"),
         steps_used=["metadata"],
     )
+
+    def _lap(stage: str) -> None:
+        nonlocal mark
+        now = time.perf_counter()
+        art.record_stage(stage, (now - mark) * 1000)
+        mark = now
+
+    _lap("metadata")
     timed: list[EvidenceSegment] = []
     if ecfg.timed_segments:
         raw_subs, sub_lang = _fetch_subtitle_raw(info)
@@ -532,6 +544,7 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         art.subtitles = subs
         art.transcript, art.transcript_source = subs, "subtitles"
         art.steps_used.append("subtitles")
+    _lap("subtitles")
 
     # Step 2: audio transcript policy
     want_audio = False
@@ -567,6 +580,7 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
                 art.warnings.append("Whisper returned an empty transcript (silent or music-only audio?)")
         except Exception as exc:  # noqa: BLE001 - degrade gracefully, keep going to step 3
             art.warnings.append(f"audio transcription failed: {type(exc).__name__}: {str(exc)[:200]}")
+        _lap("whisper")
 
     # Step 3: frame OCR/VLM policy
     want_vision = False
@@ -599,6 +613,7 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
                 art.steps_used.append("vision:gemini")
         except Exception as exc:  # noqa: BLE001
             art.warnings.append(f"vision fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
+        _lap("vision")
 
     if timed or visual:
         art.evidence = _evidence_with_timed_segments(art, timed, visual)

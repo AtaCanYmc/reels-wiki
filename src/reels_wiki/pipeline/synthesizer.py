@@ -373,6 +373,14 @@ def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[Knowledge
 
 
 def synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> AtomicNoteSynthesis:
+    """Timed wrapper around :func:`_synthesize`; the wall-clock time is recorded as the ``synthesize`` stage."""
+    t0 = time.perf_counter()
+    syn = _synthesize(artifact, ctx, cfg)
+    artifact.record_stage("synthesize", (time.perf_counter() - t0) * 1000)
+    return syn
+
+
+def _synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> AtomicNoteSynthesis:
     """Return a normalised synthesis. Content-free artifacts are skipped without spending an LLM call.
 
     With ``synthesis.contract: knowledge`` the model follows the evidence-id contract and the validated

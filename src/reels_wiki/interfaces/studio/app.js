@@ -318,9 +318,38 @@ async function loadTasks() {
     }
     if (taskState.selected) await loadTask(taskState.selected);
     schedulePoll(Boolean(data.running));
+    if (!data.running) loadRunMetrics();
   } catch (err) {
     setStatus(err.message, true);
   }
+}
+
+// Run metrics and cost (S8). Cost is micro-dollars from the pricing table; it is $0 when no price is configured.
+const usd = (micros) => !micros ? '$0' : '$' + (micros / 1e6).toFixed(micros < 10000 ? 6 : 4);
+const msTxt = (v) => v === null || v === undefined ? '' : v >= 1000 ? (v / 1000).toFixed(2) + ' s' : v + ' ms';
+
+async function loadRunMetrics() {
+  try {
+    const m = await api('/v1/library/run-metrics');
+    if (!m.groups.length) { $('p-metrics').replaceChildren(el('p', { class: 'muted' }, 'No runs in the library yet.')); return; }
+    $('p-metrics').replaceChildren(
+      table(['Kind', 'Engine', '', 'Runs', 'Failed', 'Timed', 'Avg', 'p50', 'Max', 'Avg per stage', 'Tokens in', 'Tokens out', 'Cost', 'Avg cost'],
+        m.groups.map((g) => [g.kind, g.engine, el('span', { class: 'pill ' + (g.mock ? 'na' : 'ok') }, g.mock ? 'mock' : 'real'), g.runs, g.failed,
+          g.timed_runs, msTxt(g.avg_duration_ms), msTxt(g.p50_duration_ms), msTxt(g.max_duration_ms),
+          Object.entries(g.avg_stage_ms).map(([k, v]) => k + ' ' + msTxt(v)).join(', '), g.tokens_in, g.tokens_out,
+          usd(g.cost_micros), usd(g.avg_cost_micros)])),
+      el('p', { class: 'muted' }, 'Latest ' + m.runs_scanned + ' runs. Runs without a recorded duration (backfilled or older runs) count toward Runs only.'));
+  } catch (err) {
+    $('p-metrics').replaceChildren(el('p', { class: 'muted' }, err.message));
+  }
+}
+
+function stageRows(stages) {
+  return (stages || []).map((st) => {
+    if (typeof st !== 'object' || st === null) return [String(st), '', '', ''];
+    const { stage, ms: t, used, ...rest } = st;
+    return [stage || '', msTxt(t), used === false ? 'no output' : '', Object.keys(rest).length ? JSON.stringify(rest) : ''];
+  });
 }
 
 function schedulePoll(running) {
@@ -652,13 +681,13 @@ async function loadSource(sourceId) {
     for (const r of runs.runs) {
       const tr = el('tr', { class: 'clickable' }, el('td', { class: 'mono' }, r.started_at), el('td', {}, r.kind), el('td', {}, r.status),
         el('td', {}, r.extraction_mode || ''), el('td', { class: 'num' }, String(r.tokens_in + r.tokens_out)),
-        el('td', { class: 'num' }, r.duration_ms === null ? '' : r.duration_ms + ' ms'), el('td', { class: 'num' }, String(r.evidence_count)),
+        el('td', { class: 'num' }, msTxt(r.duration_ms)), el('td', { class: 'num' }, usd(r.cost_micros)), el('td', { class: 'num' }, String(r.evidence_count)),
         el('td', { class: 'num' }, String(r.item_count)), el('td', { class: 'num' }, String(r.rejection_count)), el('td', { class: 'mono' }, r.run_id));
       tr.addEventListener('click', () => loadRun(r.run_id));
       tbody.append(tr);
     }
     $('e-runs').replaceChildren(el('table', {}, el('thead', {}, el('tr', {},
-      ['Started', 'Kind', 'Status', 'Mode', 'Tokens', 'Duration', 'Evidence', 'Items', 'Rejections', 'Run'].map((h) => el('th', {}, h)))), tbody));
+      ['Started', 'Kind', 'Status', 'Mode', 'Tokens', 'Duration', 'Cost', 'Evidence', 'Items', 'Rejections', 'Run'].map((h) => el('th', {}, h)))), tbody));
     loadSources();
   } catch (err) { setStatus(err.message, true); }
 }
@@ -673,9 +702,9 @@ async function loadRun(runId) {
       el('div', { class: 'cards' },
         card('Run', r.status === 'committed' ? true : r.status === 'failed' ? false : null, { kind: r.kind, status: r.status, pipeline: r.pipeline_version,
           mode: r.extraction_mode, contract: r.contract_version, parent: r.parent_run_id, job: r.job_shortcode, lease: r.lease_token_fp, error: r.error }),
-        card('Usage', null, { 'tokens in': r.tokens_in, 'tokens out': r.tokens_out, 'cost (micro-units)': r.cost_micros,
-          duration: r.duration_ms === null ? 'not recorded' : r.duration_ms + ' ms', started: r.started_at, finished: r.finished_at })),
-      el('h3', {}, 'Stages'), el('pre', {}, JSON.stringify(r.stages, null, 2)),
+        card('Usage', 'info', { 'tokens in': r.tokens_in, 'tokens out': r.tokens_out, cost: usd(r.cost_micros),
+          duration: r.duration_ms === null ? 'not recorded' : msTxt(r.duration_ms), started: r.started_at, finished: r.finished_at })),
+      el('h3', {}, 'Stages'), table(['Stage', 'Time', 'Note', 'Detail'], stageRows(r.stages)),
       el('h3', {}, 'Artifacts'), table(['Artifact', 'Schema', 'Current', 'Path'], d.artifacts.map((a) => [a.artifact_id, a.schema_version, a.is_current ? 'yes' : '', a.storage_path])),
       el('h3', {}, 'Items'), table(['Item', 'Kind', 'Title', 'Review', 'Lifecycle'], d.items.map((i) => [i.item_id, i.kind, i.title, i.review_status, i.lifecycle])),
       el('h3', {}, 'Rejections'), table(['#', 'Reason', 'Detail'], d.rejections.map((x) => [x.candidate_index, x.reason, x.detail || ''])));

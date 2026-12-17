@@ -138,7 +138,7 @@ def _library_commit(cfg: Config, artifact: RawReelArtifact, token: str | None, k
         return None
     _checkpoint(keeper, artifact.shortcode)
     try:
-        commit_artifact(cfg.library_root, artifact, job_shortcode=artifact.shortcode, lease_token=token)
+        commit_artifact(cfg.library_root, artifact, job_shortcode=artifact.shortcode, lease_token=token, pricing=cfg.pricing)
     except Exception as exc:  # noqa: BLE001
         if library_only:
             raise  # without a vault the library is the only output, so the job fails and is retried

@@ -59,6 +59,8 @@ Paste an Instagram Reel, YouTube Short or TikTok URL. "Check (dry run)" says whe
 
 Starts `process` (limit, include failed jobs, re-extract) or `reprocess` (one shortcode or every stored artifact) as a background task and shows each item's result as it arrives. Only one task runs at a time, so the Studio never contends for the per-vault process lock; a second start is refused with 409 until the first ends. A task that meets the lock held by a CLI run ends with that error. Tasks live in server memory (the last 20) and are cleared on restart; the queue and the library stay the record.
 
+Below the tasks, **Run metrics** groups the latest 2,000 library runs by kind and by what did the work (the extraction mode or `mock fixture` for extract runs, `provider:model` for synthesis runs) and marks each group mock or real, so a sandbox run sits beside a real one. Each group shows run counts, mean, median and longest wall time, mean time per stage (`metadata`, `subtitles`, `whisper`, `vision`, `fixture`, `synthesize`), token totals and cost. Cost comes from the [`pricing:`](configuration.md#run-pricing-pricing) table and is $0 without one. Runs recorded before timings existed, or imported by `library import`, have no duration and count toward Runs only. A scripted slow fault shows up in the `fixture` stage time.
+
 ### Requeue
 
 In the Queue Inspector a `failed` or `dead_letter` job has a Requeue button. It moves the job back to `pending` in one transaction, and only if no live lease holds the job and its lease epoch still equals the epoch the page showed, so a requeue based on a stale view never races a worker. Attempts are kept, so repeated failures stay visible, unless "Reset attempts" is ticked. Each requeue writes a `requeued` event.
@@ -87,7 +89,7 @@ These routes do not exist (404) unless mock mode is on and the library root carr
 
 ### Evidence Inspector
 
-Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows its stages, token counts, duration and cost (when recorded), artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
+Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows each stage with its wall time (a stage that ran but added nothing, such as a subtitle lookup that found none, is marked "no output"), token counts, duration and cost, artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
 
 ## Routes
 
@@ -106,6 +108,7 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `GET /v1/queue/jobs/<shortcode>/events?limit=` | The job's newest events (default 200), oldest first |
 | `GET /v1/library/sources/<source_id>/runs` | Processing runs of a source, newest first, with counts of artifacts, evidence, items and rejections |
 | `GET /v1/library/runs/<run_id>` | One run with its stages, usage, artifacts, items, child runs and rejections |
+| `GET /v1/library/run-metrics?limit=` | The latest `limit` runs (default 2,000) grouped by kind and engine, flagged mock or real, with wall time (mean, median, max), mean time per stage, tokens and cost in micro-dollars |
 | `GET /v1/library/evidence/<evidence_id>` | One segment traced to its source, captures, artifacts, run and citing items |
 | `GET /v1/library/search/explain?q=` | Normalized query, tokens, FTS match strings, per-token match counts, bm25 weights and policy versions |
 | `GET /v1/library/eval` | Runs the retrieval gate (lexical) on a temporary index of the bundled corpus; the report, the baseline, any regressions and `passed`. 409 while another run is in progress |

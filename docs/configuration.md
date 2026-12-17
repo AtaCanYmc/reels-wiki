@@ -114,6 +114,22 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 
 `reels-sync studio --mock --sandbox <dir>` sets this up in a separate sandbox folder without touching your config. See [Developer Studio](studio.md#mock-mode-and-sandbox).
 
+## Run Pricing (`pricing:`)
+
+Token prices used to put a cost on each library run (Developer Studio run metrics). Empty by default, and then every run costs 0: the Studio never shows a cost you did not configure.
+
+```yaml
+pricing:
+  groq:llama-3.3-70b-versatile: {input_usd_per_mtok: 0.59, output_usd_per_mtok: 0.79}
+  gemini: {input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.40}
+```
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `<provider>:<model>`, `<model>` or `<provider>` | none | Looked up in that order for each run. `input_usd_per_mtok` and `output_usd_per_mtok` are USD per million tokens (default 0, never negative). Cost is stored per run in micro-dollars as `tokens_in * input + tokens_out * output` |
+
+Only synthesis calls report token counts, so only synthesis runs are priced; Whisper and vision calls are timed but not costed. Check current prices with your provider; the numbers above are an example.
+
 ## Examples
 
 ### Minimal `config.yaml`

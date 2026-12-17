@@ -48,6 +48,24 @@ def canonical_json_sha256(artifact: RawReelArtifact) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+
+_EXTRACT_STAGES = ("fixture", "metadata", "subtitles", "whisper", "vision")
+
+
+def _timed_stages(steps: list[str], stage_ms: dict[str, int]) -> tuple[list[dict[str, Any]], int | None]:
+    """Studio S8: each step as ``{"stage", "ms"}`` with the stage's wall time. A stage that ran but added nothing
+    (no subtitles found, a failed whisper or vision call) is listed with ``"used": false`` so its time still shows.
+    Artifacts imported without timings (backfill, reprocess of a stored artifact) get names only and no duration."""
+    out: list[dict[str, Any]] = []
+    seen = set()
+    for step in steps:
+        key = step.split(":", 1)[0]
+        seen.add(key)
+        out.append({"stage": step, "ms": stage_ms[key]} if key in stage_ms else {"stage": step})
+    out += [{"stage": k, "ms": stage_ms[k], "used": False} for k in _EXTRACT_STAGES if k in stage_ms and k not in seen]
+    timed = [stage_ms[k] for k in _EXTRACT_STAGES if k in stage_ms]
+    return out, (sum(timed) if timed else None)
+
 class LibraryStore:
     def __init__(self, root: Path | str):
         self.root = Path(root).expanduser()
@@ -213,13 +231,14 @@ class LibraryStore:
         artifact_id = "art_" + hashlib.sha256(f"{v3.source_id}\x1f{ARTIFACT_SCHEMA_V3}\x1f{json_sha}".encode()).hexdigest()[:32]
         changes = {"artifact_created": False, "evidence_created": 0}
         sid = self.upsert_source(conn, v3, now)
+        stages, duration_ms = _timed_stages(v3.run.stages, artifact.stage_ms)
         conn.execute(
             "INSERT OR IGNORE INTO processing_runs (run_id, source_id, kind, status, pipeline_version, extraction_mode, "
-            "config_sha256, job_shortcode, lease_token, stages_json, started_at, finished_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "config_sha256, job_shortcode, lease_token, stages_json, duration_ms, started_at, finished_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 v3.run.run_id, sid, v3.run.kind, "committed", v3.run.pipeline_version, v3.run.extraction_mode,
-                v3.run.config_sha256, job_shortcode, lease_token, json.dumps(v3.run.stages), v3.extracted_at, now,
+                v3.run.config_sha256, job_shortcode, lease_token, json.dumps(stages), duration_ms, v3.extracted_at, now,
             ),
         )
         cur = conn.execute(

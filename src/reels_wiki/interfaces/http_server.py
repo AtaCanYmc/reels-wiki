@@ -359,6 +359,11 @@ def make_http_server(
                 else:
                     self._send_json(200, found)
                 return
+            if route == "/v1/library/run-metrics":
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 2000)
+                if ok:
+                    self._send_json(200, library_api.run_metrics(store, limit=limit))
+                return
             for prefix, getter, kind in (
                 ("/v1/library/sources/", library_api.get_source, "source"),
                 ("/v1/library/items/", library_api.get_item, "item"),

@@ -12,7 +12,8 @@ from typing import Any
 import frontmatter
 
 from ..core.artifact_v3 import source_id_for, upgrade_artifact_v3
-from ..core.models import RawReelArtifact
+from ..core.config import ModelPrice, run_cost_micros
+from ..core.models import RawReelArtifact, SynthesisMetrics
 from ..ingestion.queue_manager import QueueManager
 from ..library.items import record_knowledge
 from ..library.store import LibraryStore, canonical_json_sha256
@@ -40,10 +41,12 @@ def _rel(root: Path, path: Path) -> str:
 
 
 def commit_artifact(
-    root: Path, artifact: RawReelArtifact, *, job_shortcode: str | None = None, lease_token: str | None = None
+    root: Path, artifact: RawReelArtifact, *, job_shortcode: str | None = None, lease_token: str | None = None,
+    pricing: dict[str, ModelPrice] | None = None,
 ) -> dict[str, Any]:
     """Dual-write hook used by the runner after the artifact file is saved. A validated knowledge extraction
-    attached by ``synthesize`` (``synthesis.contract: knowledge``) is recorded as a new run of the source."""
+    attached by ``synthesize`` (``synthesis.contract: knowledge``) is recorded as a new run of the source,
+    with its wall time and its cost under ``pricing`` (Studio S8; zero without a matching price)."""
     store = LibraryStore(root)
     res = store.import_artifact(
         artifact,
@@ -55,8 +58,16 @@ def commit_artifact(
         res["knowledge"] = record_knowledge(
             store, artifact.knowledge, job_shortcode=job_shortcode or artifact.shortcode,
             lease_token=lease_token, metrics=artifact.synthesis_metrics,
+            duration_ms=artifact.stage_ms.get("synthesize"), cost_micros=_cost(artifact.synthesis_metrics, pricing),
         )
     return res
+
+
+
+def _cost(metrics: SynthesisMetrics | None, pricing: dict[str, ModelPrice] | None) -> int:
+    if metrics is None or not pricing:
+        return 0
+    return run_cost_micros(pricing, metrics.provider, metrics.model, metrics.prompt_tokens, metrics.completion_tokens)
 
 
 _BACKFILL_BATCH = 200

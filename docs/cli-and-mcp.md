@@ -139,3 +139,4 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/library/items`, `/v1/library/items/<item_id>/reviews` | Items for review with counts, and an item's review history (Studio Knowledge Review) |
 | `POST /v1/captures`, `/v1/tasks`, `/v1/queue/jobs/<shortcode>/requeue`, `/v1/library/items/<item_id>/review` | Studio write routes; only with `http.write_api: true` and a loopback (or no) `Origin` |
 | `GET /v1/library/sources/<source_id>/runs`, `/v1/library/runs/<run_id>`, `/v1/library/evidence/<evidence_id>` | Processing runs and evidence tracing (Studio Evidence Inspector) |
+| `GET /v1/library/run-metrics` | Run wall time, per-stage time, tokens and cost grouped by kind and engine, mock vs real (Studio Processing Lab) |
