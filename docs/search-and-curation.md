@@ -28,7 +28,7 @@ reels-sync --json search "knowledge graph linking" --backend ollama --limit 5
 reels-sync search "mcp tools" --backend ollama --reindex
 ```
 
-The MCP tool `search_vault_notes(query, limit=10, backend="none", vault_path=None)` uses the same hybrid search engine (`sources/.embeddings.sqlite`). To use `fastembed`, install the optional extra with `pip install "reels-wiki[semantic]"`.
+The MCP tool `search_vault_notes(query, limit=10, backend="none")` uses the same hybrid search engine (`sources/.embeddings.sqlite`). To use `fastembed`, install the optional extra with `pip install "reels-wiki[semantic]"`.
 
 `sources/.embeddings.sqlite` tracks per-note SHA-256 content hashes alongside the active `(embed_backend, embed_model)` pair. Switching embedding models or editing note content automatically invalidates stale vectors instead of reusing outdated embeddings, and keyword search uses SQLite FTS5 BM25 ranking when available. If the chosen embedding backend is unreachable, `search_vault` falls back cleanly to keyword scoring.
 

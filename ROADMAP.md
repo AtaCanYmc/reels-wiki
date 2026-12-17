@@ -62,7 +62,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1): evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. No review UI yet; seed-set quality not measured.
 - [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Lexical search over items and evidence tested (LB-3, `reels-sync library search`); vectors wait for the retrieval gate.
 - [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library. Status: `core/exporter.py` interface and `integrations/obsidian/exporter.py`; the runner and synthesizer no longer import `vault/` (layer allowlist is empty); notes are byte-identical to the inline writer (`tests/test_note_exporter.py`). Re-export from the library is not built yet.
-- [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API.
+- [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API. Status: `library/api.py` v1, HTTP `/v1/...` read routes and read-only MCP by default (`mcp.write_tools` opt-in, no `vault_path` parameter) tested. The Obsidian plugin still reads v0 routes.
 
 **Gate:** with no vault and no Obsidian installed, a user can capture, process, search, filter, trace an item to its timestamped evidence, and review it.
 

@@ -73,7 +73,7 @@ Queue Reels using any input surface:
 - **Single URL**: `reels-sync ingest "https://www.instagram.com/reel/DAbCdEfGhIj/?igsh=xyz"`
 - **Instagram Data Export**: `reels-sync import-ig ~/Downloads/instagram-export/` (supports `saved_posts.json` or its parent folder; pass `--reels-only` to skip `/p/` posts)
 - **Telegram Bot**: `reels-sync telegram` (accepts shared URLs from `TELEGRAM_ALLOWED_CHAT_ID` only)
-- **MCP Server**: `enqueue_reel` or `import_ig_export` tools
+- **MCP Server**: `enqueue_reel` or `import_ig_export` tools (enable them with `mcp: {write_tools: true}`)
 
 What happens on disk during ingestion:
 

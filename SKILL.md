@@ -40,10 +40,21 @@ Place `--json` before the subcommand when machine-readable output is needed:
 
 When connected to the `reels-wiki` MCP server, prefer these tools:
 
-1. `enqueue_reel(url, source="mcp", force=False, vault_path=None)` — Add a single URL to the queue.
-2. `import_ig_export(export_path, reels_only=False, force=False, vault_path=None)` — Bulk-import from `saved_posts.json` or an export directory.
-3. `process_reels_queue(limit=10, dry_run=False, retry_failed=False, force=False, vault_path=None)` — Run extraction, synthesis, and note writing.
-4. `get_queue_stats(vault_path=None)` — Inspect counts by status and stored raw artifacts.
+Read-only tools (always available):
+
+1. `get_queue_stats()` — Inspect counts by status and stored raw artifacts.
+2. `search_library(query, limit=10)` — Search library items and evidence; results cite excerpts and times.
+3. `get_library_source(source_id)` / `get_library_item(item_id)` — Read one source or item with citations.
+4. `search_vault_notes(query, limit=10, backend="none")` — Search the vault's Markdown notes.
+
+Write tools exist only when the server's config sets `mcp.write_tools: true`:
+
+5. `enqueue_reel(url, source="mcp", force=False)` — Add a single URL to the queue.
+6. `import_ig_export(export_path, reels_only=False, force=False)` — Bulk-import from `saved_posts.json` or an export directory.
+7. `process_reels_queue(limit=10, dry_run=False, retry_failed=False, force=False)` — Run extraction, synthesis, and note writing.
+8. `reprocess_reel(shortcode=None, all_items=False)` — Re-synthesize from stored artifacts.
+
+No tool takes a `vault_path`; the server uses its own configuration.
 
 ## Guardrails
 

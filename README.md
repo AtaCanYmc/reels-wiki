@@ -292,7 +292,7 @@ Add the server to your MCP client configuration:
 }
 ```
 
-Exposed MCP tools: `enqueue_reel`, `import_ig_export`, `process_reels_queue`, `get_queue_stats`, `reprocess_reel`, `search_vault_notes`.
+Read-only MCP tools (default): `get_queue_stats`, `search_vault_notes`, `search_library`, `get_library_source`, `get_library_item`. Write tools (`enqueue_reel`, `import_ig_export`, `process_reels_queue`, `reprocess_reel`) need `mcp: {write_tools: true}` in `config.yaml`. See [docs/cli-and-mcp.md](docs/cli-and-mcp.md).
 
 ### Python SDK
 
