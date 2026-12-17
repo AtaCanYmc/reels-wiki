@@ -76,7 +76,7 @@ def test_offline_guard_blocks_remote_and_allows_loopback() -> None:
     orig = (socket.socket.connect, socket.getaddrinfo)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
+    srv.listen(16)  # nothing accepts, so the backlog must hold every loopback connection below (macOS, Windows)
     port = srv.getsockname()[1]
     try:
         with offline_guard() as blocked:
@@ -91,7 +91,7 @@ def test_offline_guard_blocks_remote_and_allows_loopback() -> None:
                     pass
             with socket.create_connection(("localhost", port), timeout=1):
                 pass
-            assert "example.com" in blocked and "93.184.216.34" in blocked
+            assert set(blocked) == {"example.com", "93.184.216.34"}
         assert (socket.socket.connect, socket.getaddrinfo) == orig
     finally:
         srv.close()
