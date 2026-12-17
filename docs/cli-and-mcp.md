@@ -134,5 +134,6 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/system/health`, `/config`, `/providers`, `/storage`, `/logs` | Read-only diagnostics for the [Developer Studio](studio.md) |
 | `GET /v1/queue/jobs`, `/v1/queue/jobs/<shortcode>`, `.../events` | Queue jobs with lease state and event history (Studio Queue Inspector) |
 | `GET /v1/tasks`, `/v1/tasks/<task_id>` | Background tasks started from the Studio |
-| `POST /v1/captures`, `/v1/tasks`, `/v1/queue/jobs/<shortcode>/requeue` | Studio write routes; only with `http.write_api: true` and a loopback (or no) `Origin` |
+| `GET /v1/library/items`, `/v1/library/items/<item_id>/reviews` | Items for review with counts, and an item's review history (Studio Knowledge Review) |
+| `POST /v1/captures`, `/v1/tasks`, `/v1/queue/jobs/<shortcode>/requeue`, `/v1/library/items/<item_id>/review` | Studio write routes; only with `http.write_api: true` and a loopback (or no) `Origin` |
 | `GET /v1/library/sources/<source_id>/runs`, `/v1/library/runs/<run_id>`, `/v1/library/evidence/<evidence_id>` | Processing runs and evidence tracing (Studio Evidence Inspector) |

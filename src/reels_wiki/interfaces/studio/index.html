@@ -27,7 +27,7 @@
     <button data-panel="evidence">Evidence Inspector</button>
     <button data-panel="capture">Capture Playground</button>
     <button data-panel="processing">Processing Lab</button>
-    <button disabled title="Arrives in a later Studio PR">Knowledge Review</button>
+    <button data-panel="review">Knowledge Review</button>
     <button disabled title="Arrives in a later Studio PR">Search Workbench</button>
   </nav>
   <main>
@@ -93,6 +93,46 @@
         <div id="p-task-card" class="cards"></div>
         <h3>Progress</h3>
         <div id="p-events"></div>
+      </div>
+    </section>
+    <section id="panel-review" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Knowledge Review</h2>
+        <select id="r-lifecycle" aria-label="Lifecycle">
+          <option value="">Any lifecycle</option><option value="active">Active</option>
+          <option value="needs_review">Needs review</option><option value="superseded">Superseded</option>
+        </select>
+        <button id="r-refresh">Refresh</button>
+      </div>
+      <p class="hint" data-write-off hidden>The write API is off (<span class="mono">http.write_api: false</span>), so items can be read but not reviewed here.</p>
+      <p class="muted" id="r-meta"></p>
+      <div id="r-tabs" class="tabs" role="tablist"></div>
+      <div id="r-table"></div>
+      <div class="pager"><button id="r-prev">Previous</button><span id="r-page" class="muted"></span><button id="r-next">Next</button></div>
+      <div id="r-detail" hidden>
+        <h3 id="r-title"></h3>
+        <p id="r-sub" class="muted"></p>
+        <div class="row">
+          <button id="r-accept" data-write>Accept</button>
+          <button id="r-reject" data-write>Reject</button>
+          <button id="r-restore" data-write>Restore original</button>
+        </div>
+        <div id="r-compare"></div>
+        <details id="r-edit-box">
+          <summary>Edit</summary>
+          <form id="r-edit" class="box" autocomplete="off">
+            <label class="stack">Title <input id="r-e-title" type="text"></label>
+            <label class="stack">Statement <textarea id="r-e-statement" rows="3"></textarea></label>
+            <label class="stack">Details <textarea id="r-e-details" rows="3"></textarea></label>
+            <label class="inline">Kind <select id="r-e-kind"></select></label>
+            <label class="stack">Tags (comma separated) <input id="r-e-tags" type="text"></label>
+            <button type="submit" data-write>Save edit</button>
+          </form>
+        </details>
+        <h3>Citations</h3>
+        <div id="r-citations"></div>
+        <h3>History</h3>
+        <div id="r-history"></div>
       </div>
     </section>
     <section id="panel-evidence" class="panel" hidden>

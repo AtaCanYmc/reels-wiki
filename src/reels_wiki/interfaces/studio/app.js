@@ -356,6 +356,143 @@ async function startTask(payload) {
   loadTasks();
 }
 
+// ------------------------------------------------------------------ Knowledge Review (S5)
+const REVIEW_STATUSES = ['unreviewed', 'accepted', 'edited', 'rejected'];
+const ITEM_KINDS = ['product', 'brand', 'idea', 'technique', 'concept', 'business_idea', 'design_reference', 'fact', 'how_to'];
+const FIELDS = ['title', 'statement', 'details', 'kind', 'tags'];
+const reviewState = { status: 'unreviewed', offset: 0, selected: null, item: null };
+const fieldText = (v) => Array.isArray(v) ? v.join(', ') : show(v);
+
+function renderReviewTabs(counts, life, total) {
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  const tab = (value, label, n) => {
+    const b = el('button', { role: 'tab', class: reviewState.status === value ? 'active' : '' }, label + ' (' + n + ')');
+    b.addEventListener('click', () => { reviewState.status = value; reviewState.offset = 0; loadReview(); });
+    return b;
+  };
+  $('r-tabs').replaceChildren(tab('', 'all', all), ...REVIEW_STATUSES.map((s) => tab(s, s, counts[s] || 0)));
+  $('r-meta').textContent = 'Lifecycle: ' + Object.entries(life).map(([k, v]) => k.replace('_', ' ') + ' ' + v).join(', ')
+    + (all ? '' : '. No items yet: knowledge items exist only with synthesis.contract: knowledge.');
+  const end = Math.min(reviewState.offset + PAGE, total);
+  $('r-page').textContent = total ? (reviewState.offset + 1) + '-' + end + ' of ' + total : 'no items';
+  $('r-prev').disabled = reviewState.offset === 0;
+  $('r-next').disabled = end >= total;
+}
+
+async function loadReview() {
+  try {
+    const qs = new URLSearchParams({ limit: String(PAGE), offset: String(reviewState.offset) });
+    if (reviewState.status) qs.set('review_status', reviewState.status);
+    if ($('r-lifecycle').value) qs.set('lifecycle', $('r-lifecycle').value);
+    const [data, tasks] = await Promise.all([api('/v1/library/items?' + qs), api('/v1/tasks')]);
+    applyWriteApi(tasks.write_api);
+    renderReviewTabs(data.by_review_status, data.by_lifecycle, data.total);
+    const tbody = el('tbody', {});
+    for (const it of data.items) {
+      const tr = el('tr', { class: 'clickable' + (it.item_id === reviewState.selected ? ' selected' : '') },
+        el('td', {}, it.title, it.edited ? el('span', { class: 'muted' }, ' (edited)') : null), el('td', {}, it.kind),
+        el('td', {}, el('span', { class: 'st st-' + ({ accepted: 'processed', rejected: 'failed', edited: 'processing' }[it.review_status] || 'pending') }, it.review_status)),
+        el('td', {}, it.lifecycle.replace('_', ' ')), el('td', {}, clip(it.source_title || it.source_id, 50)),
+        el('td', { class: 'num' }, String(it.citation_count)), el('td', { class: 'mono' }, it.updated_at));
+      tr.addEventListener('click', () => { reviewState.selected = it.item_id; loadItem(it.item_id); loadReview(); });
+      tbody.append(tr);
+    }
+    $('r-table').replaceChildren(el('table', {}, el('thead', {}, el('tr', {},
+      ['Title', 'Kind', 'Review', 'Lifecycle', 'Source', 'Citations', 'Updated'].map((h) => el('th', {}, h)))), tbody));
+    setStatus('Items updated ' + new Date().toLocaleTimeString());
+  } catch (err) { setStatus(err.message, true); }
+}
+
+function renderCompare(item) {
+  const rows = [el('div', { class: 'h' }, 'Field'), el('div', { class: 'h' }, 'Original (from the model)'), el('div', { class: 'h' }, 'Current')];
+  for (const f of FIELDS) {
+    const changed = item.edited_fields.includes(f);
+    rows.push(el('div', { class: 'h' }, f), el('div', {}, fieldText(item.original[f])),
+      el('div', { class: changed ? 'changed' : '' }, fieldText(item[f]), changed ? el('span', { class: 'muted' }, ' (edited)') : null));
+  }
+  return el('div', { class: 'compare' }, rows);
+}
+
+function describeReview(r) {
+  const b = r.before || {}; const a = r.after || {};
+  const parts = [];
+  if (b.review_status !== a.review_status) parts.push('review ' + b.review_status + ' → ' + a.review_status);
+  if (b.lifecycle !== a.lifecycle) parts.push('lifecycle ' + b.lifecycle + ' → ' + a.lifecycle);
+  const bo = b.overrides || {}; const ao = a.overrides || {};
+  for (const f of FIELDS) {
+    if (JSON.stringify(bo[f]) !== JSON.stringify(ao[f])) {
+      parts.push(f + ': ' + (bo[f] === undefined ? '(original)' : clip(fieldText(bo[f]), 60)) + ' → ' + (ao[f] === undefined ? '(original)' : clip(fieldText(ao[f]), 60)));
+    }
+  }
+  return parts.join('; ') || 'no change';
+}
+
+async function loadItem(itemId) {
+  try {
+    const enc = encodeURIComponent(itemId);
+    const [{ item }, hist] = await Promise.all([api('/v1/library/items/' + enc), api('/v1/library/items/' + enc + '/reviews')]);
+    reviewState.item = item;
+    $('r-detail').hidden = false;
+    $('r-title').textContent = item.title;
+    $('r-sub').textContent = [item.item_id, item.kind, item.assertion, item.confidence === null ? null : 'confidence ' + item.confidence,
+      'review ' + item.review_status, item.lifecycle.replace('_', ' '), item.superseded_by ? 'overlaps ' + item.superseded_by : null,
+      'revision ' + item.revision].filter(Boolean).join(' · ');
+    $('r-compare').replaceChildren(renderCompare(item));
+    $('r-e-title').value = item.title; $('r-e-statement').value = item.statement; $('r-e-details').value = item.details || '';
+    $('r-e-kind').replaceChildren(...ITEM_KINDS.map((k) => { const o = el('option', { value: k }, k); if (k === item.kind) o.selected = true; return o; }));
+    $('r-e-tags').value = (item.tags || []).join(', ');
+    const cites = item.citations.map((c) => {
+      const btn = el('button', {}, 'Trace');
+      btn.addEventListener('click', () => traceEvidence(item.source_id, c.evidence_id));
+      return [btn, c.modality, ms(c.start_ms) + (c.end_ms !== null && c.end_ms !== undefined ? '–' + ms(c.end_ms) : ''),
+        el('span', { class: 'excerpt' }, clip(c.excerpt, 200)), c.deep_link ? safeLink(c.deep_link, 'open') : ''];
+    });
+    $('r-citations').replaceChildren(cites.length ? table(['', 'Modality', 'Time', 'Excerpt', 'Link'], cites) : el('p', { class: 'muted' }, 'No citations.'));
+    $('r-history').replaceChildren(hist.reviews.length ? table(['Time', 'Action', 'By', 'Change'],
+      hist.reviews.map((r) => [r.created_at, r.action, r.actor, describeReview(r)])) : el('p', { class: 'muted' }, 'Never reviewed.'));
+  } catch (err) { setStatus(err.message, true); }
+}
+
+async function traceEvidence(sourceId, evidenceId) {
+  showPanel('evidence');
+  await loadSource(sourceId);
+  selectSegment(evidenceId);
+}
+
+async function reviewAction(action, edits) {
+  const item = reviewState.item;
+  if (!item) return;
+  const payload = { action, expected_revision: item.revision };
+  if (edits) payload.edits = edits;
+  let message = 'Item ' + (action === 'restore' ? 'restored' : action + (action.endsWith('e') ? 'd' : 'ed')) + '.';
+  let failed = false;
+  try {
+    await api('/v1/library/items/' + encodeURIComponent(item.item_id) + '/review', payload);
+    if (action === 'edit') $('r-edit-box').open = false;
+  } catch (err) {
+    failed = true;
+    message = err.status === 409 ? 'The item changed since you opened it (another tab or a reprocess). It has been reloaded; review it again.'
+      : 'Review refused: ' + err.message;
+  }
+  await Promise.all([loadItem(item.item_id), loadReview()]);
+  setStatus(message, failed);
+}
+
+function submitEdit(ev) {
+  ev.preventDefault();
+  const item = reviewState.item;
+  if (!item) return;
+  const form = { title: $('r-e-title').value.trim(), statement: $('r-e-statement').value.trim(), details: $('r-e-details').value.trim() || null,
+    kind: $('r-e-kind').value, tags: $('r-e-tags').value.split(',').map((t) => t.trim()).filter(Boolean) };
+  const edits = {};
+  for (const f of FIELDS) {
+    const cur = f === 'details' ? (item.details || null) : item[f];
+    if (JSON.stringify(form[f]) !== JSON.stringify(cur)) edits[f] = form[f];
+  }
+  if (!Object.keys(edits).length) { setStatus('Nothing changed.'); return; }
+  reviewAction('edit', edits);
+}
+
 // ------------------------------------------------------------------ Evidence Inspector (S2)
 const MODALITIES = ['metadata', 'caption', 'subtitle', 'transcript', 'ocr', 'visual'];
 const evState = { source: null, segment: null, evidence: [] };
@@ -489,7 +626,7 @@ async function loadQueuePanel() {
   try { applyWriteApi((await api('/v1/tasks')).write_api); } catch { /* loadQueue reports auth errors */ }
   return loadQueue();
 }
-const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks };
+const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview };
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   currentPanel = name;
@@ -529,6 +666,14 @@ function init() {
     ev.preventDefault();
     startTask($('p-all').checked ? { kind: 'reprocess', all: true } : { kind: 'reprocess', shortcode: $('p-sc').value.trim() });
   });
+  $('r-refresh').addEventListener('click', loadReview);
+  $('r-lifecycle').addEventListener('change', () => { reviewState.offset = 0; loadReview(); });
+  $('r-prev').addEventListener('click', () => { reviewState.offset = Math.max(0, reviewState.offset - PAGE); loadReview(); });
+  $('r-next').addEventListener('click', () => { reviewState.offset += PAGE; loadReview(); });
+  $('r-accept').addEventListener('click', () => reviewAction('accept'));
+  $('r-reject').addEventListener('click', () => reviewAction('reject'));
+  $('r-restore').addEventListener('click', () => reviewAction('restore'));
+  $('r-edit').addEventListener('submit', submitEdit);
   applyWriteApi(false);
   if (sessionStorage.getItem(TOKEN_KEY)) loadDiagnostics(); else setStatus('Paste the API token that reels-sync serve printed.');
 }

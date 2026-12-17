@@ -15,6 +15,7 @@ from ..core.config import Config, ConfigError, load_config
 from ..core.utils import redact_secrets
 from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
 from ..library import api as library_api
+from ..library.items import StaleItem, review_item
 from ..library.store import LibraryStore
 from ..pipeline.runner import process_queue, reprocess
 from ..storage.sqlite_queue import RequeueRefused
@@ -314,6 +315,28 @@ def make_http_server(
                 else:
                     self._send_json(200, found)
                 return
+            if route == "/v1/library/items":
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 50)
+                ok2, offset = self._parse_int(qs.get("offset", [None])[0], "offset", 0) if ok else (False, None)
+                if not (ok and ok2):
+                    return
+                try:
+                    payload = library_api.list_items(
+                        store, review_status=qs.get("review_status", [None])[0] or None,
+                        lifecycle=qs.get("lifecycle", [None])[0] or None, source_id=qs.get("source_id", [None])[0] or None,
+                        limit=limit, offset=offset or 0)
+                except ValueError as exc:
+                    self._send_json(400, {"api_version": library_api.API_VERSION, "error": str(exc)})
+                    return
+                self._send_json(200, payload)
+                return
+            if route.startswith("/v1/library/items/") and route.endswith("/reviews") and len(route) > len("/v1/library/items//reviews"):
+                found = library_api.item_reviews(store, unquote(route[len("/v1/library/items/"):-len("/reviews")]))
+                if found is None:
+                    self._send_json(404, {"api_version": library_api.API_VERSION, "error": "unknown item"})
+                else:
+                    self._send_json(200, found)
+                return
             for prefix, getter, kind in (
                 ("/v1/library/sources/", library_api.get_source, "source"),
                 ("/v1/library/items/", library_api.get_item, "item"),
@@ -409,7 +432,8 @@ def make_http_server(
             """Studio S4 write routes. Every one needs the token, http.write_api and no foreign Origin."""
             version = {"api_version": library_api.API_VERSION}
             is_requeue = route.startswith("/v1/queue/jobs/") and route.endswith("/requeue")
-            if route not in ("/v1/captures", "/v1/tasks") and not is_requeue:
+            is_review = route.startswith("/v1/library/items/") and route.endswith("/review")
+            if route not in ("/v1/captures", "/v1/tasks") and not (is_requeue or is_review):
                 self._send_json(404, {"error": "Not found"})
                 return
             if not self._authorized():
@@ -440,6 +464,9 @@ def make_http_server(
                     return
                 self._send_json(202, {**version, "task": task})
                 return
+            if is_review:
+                self._review_item(unquote(route[len("/v1/library/items/"):-len("/review")]), data)
+                return
             shortcode = unquote(route[len("/v1/queue/jobs/"):-len("/requeue")])
             ok, epoch = self._parse_int(data.get("expected_epoch"), "expected_epoch", None)
             if not ok:
@@ -456,6 +483,35 @@ def make_http_server(
                                  "lease_epoch": exc.lease_epoch})
                 return
             self._send_json(200, studio_api.redact_tree({**version, **res}))
+
+        def _review_item(self, item_id: str, data: dict[str, Any]) -> None:
+            """Studio S5: accept, reject, edit or restore one item, refused with 409 if it changed since it was read."""
+            version = {"api_version": library_api.API_VERSION}
+            edits = data.get("edits")
+            expected_rev = data.get("expected_revision")
+            expected_at = data.get("expected_updated_at")
+            if not isinstance(data.get("action"), str) or (edits is not None and not isinstance(edits, dict)):
+                self._send_json(400, {**version, "error": "review needs a string 'action' and, for edit, an 'edits' object"})
+                return
+            if not isinstance(expected_rev, str) and not isinstance(expected_at, str):
+                self._send_json(400, {**version, "error": "send 'expected_revision' (or 'expected_updated_at') from the item you read"})
+                return
+            store = LibraryStore(library)
+            if library_api.get_item(store, item_id) is None:
+                self._send_json(404, {**version, "error": "unknown item"})
+                return
+            try:
+                review_item(store, item_id, data["action"], edits or None,
+                            expected_revision=expected_rev if isinstance(expected_rev, str) else None,
+                            expected_updated_at=expected_at if isinstance(expected_at, str) else None)
+            except StaleItem as exc:
+                self._send_json(409, {**version, "error": str(exc), "reason": "stale", "revision": exc.revision,
+                                      "updated_at": exc.updated_at})
+                return
+            except ValueError as exc:
+                self._send_json(400, {**version, "error": str(exc)})
+                return
+            self._send_json(200, library_api.get_item(store, item_id) or version)
 
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
