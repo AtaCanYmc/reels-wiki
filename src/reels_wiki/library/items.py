@@ -23,7 +23,7 @@ from typing import Any, Literal
 from ..core.knowledge import KnowledgeResult, ValidatedItem, entity_id
 from ..core.models import SynthesisMetrics
 from ..core.text import normalize_for_id
-from .store import LibraryError, LibraryStore, _now
+from .store import LibraryError, LibraryStore, _now, index_item
 
 PINNED = ("accepted", "edited", "rejected")
 OVERLAP_THRESHOLD = 0.5
@@ -113,6 +113,7 @@ def record_knowledge(
             if item.lifecycle == "needs_review" or (item.item_id not in existing and lifecycle == "needs_review"):
                 summary["needs_review"] += 1
             _replace_links(conn, item, now)
+            index_item(conn, item.item_id)
         for iid, row in existing.items():
             if iid in produced or row["review_status"] in PINNED or row["lifecycle"] == "superseded":
                 continue
@@ -197,6 +198,7 @@ def review_item(store: LibraryStore, item_id: str, action: ReviewAction, edits: 
         conn.execute(
             "UPDATE knowledge_items SET review_status=?, lifecycle=?, updated_at=? WHERE item_id=?", (status, lifecycle, now, item_id)
         )
+        index_item(conn, item_id)
         after = {**_row(conn, item_id), "overrides": _overrides(conn, item_id)}
         review_id = "rev_" + hashlib.sha256(f"{item_id}\x1f{now}\x1f{uuid.uuid4().hex}".encode()).hexdigest()[:32]
         conn.execute(

@@ -23,7 +23,7 @@ With only `library_path` set and no `vault_path`, capture works without an Obsid
 
 ### Knowledge Library database (`library.enabled`)
 
-With `library.enabled: true`, each processed source is also recorded in `<library_path>/sources/library.sqlite` (sources, captures, artifacts and timed evidence). It is off by default and a library write failure never fails a job; it is reported as a warning. `reels-sync library import [--dry-run]` backfills it from the artifacts already under `sources/reels/` and is safe to run again. `reels-sync library doctor [--repair]` reports queue jobs and artifacts that are missing from the library and, with `--repair`, imports them. Schema migrations are versioned and the file is backed up before one runs.
+With `library.enabled: true`, each processed source is also recorded in `<library_path>/sources/library.sqlite` (sources, captures, artifacts and timed evidence). It is off by default and a library write failure never fails a job; it is reported as a warning. `reels-sync library import [--dry-run]` backfills it from the artifacts already under `sources/reels/` and is safe to run again. `reels-sync library doctor [--repair]` reports queue jobs and artifacts that are missing from the library and, with `--repair`, imports them. `reels-sync library search "query"` searches items and evidence without a vault; capitals, Turkish letters and accents match their plain forms (`KIRMIZI` finds `kırmızı`, `corba` finds `çorba`). Schema migrations are versioned and the file is backed up before one runs.
 
 ## Custom Note Template (`template_path`)
 

@@ -18,6 +18,8 @@ from ..core.models import AtomicNoteSynthesis, RawReelArtifact
 from ..core.utils import atomic_write_text
 from ..ingestion.ig_export import import_ig_export
 from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
+from ..library.search import search as library_search
+from ..library.store import LibraryStore
 from ..pipeline.extractor import save_artifact
 from ..pipeline.library_sync import backfill, reconcile
 from ..pipeline.runner import process_queue, reprocess
@@ -51,6 +53,21 @@ def _configure_logging(verbose: bool, json_mode: bool) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         stream=stream,
     )
+
+
+def _render_library_search(found: Any) -> None:
+    console = get_console()
+    if not found.hits:
+        console.print(f"No library results for {found.query!r}.")
+        return
+    for n, hit in enumerate(found.hits, 1):
+        label = hit.title or hit.source_id
+        console.print(f"[bold]{n}. {label}[/bold]  [dim]{hit.kind} {hit.source_id} score {hit.score:.2f}[/dim]", markup=True)
+        if hit.text and hit.text != label:
+            console.print(f"   {hit.text[:200]}", markup=False)
+        for ev in hit.evidence[:3]:
+            when = f"{ev.start_ms // 60000:02d}:{ev.start_ms // 1000 % 60:02d} " if ev.start_ms is not None else ""
+            console.print(f"   > {when}[{ev.modality}] {ev.excerpt[:160]}", markup=False)
 
 
 def _emit_json(payload: dict[str, Any]) -> None:
@@ -198,6 +215,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_lib_import.add_argument("--dry-run", action="store_true", help="Report what would be imported without writing.")
     p_lib_doctor = lib_sub.add_parser("doctor", help="Find where the queue, artifact files and library disagree.")
     p_lib_doctor.add_argument("--repair", action="store_true", help="Re-import artifacts missing from the library.")
+    p_lib_search = lib_sub.add_parser("search", help="Full-text search of library items and evidence (works without a vault).")
+    p_lib_search.add_argument("query", help="Search words; Turkish and accented letters match their plain forms.")
+    p_lib_search.add_argument("--limit", type=int, default=10, help="Maximum results (default 10).")
+    p_lib_search.add_argument("--include-rejected", action="store_true", help="Also return items you rejected in review.")
 
     # doctor
     subparsers.add_parser("doctor", help="Verify runtime dependencies, cookies, API keys, and vault permissions.")
@@ -586,6 +607,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "library":
+            if args.library_command == "search":
+                found = library_search(LibraryStore(cfg.library_root), args.query, limit=args.limit,
+                                       include_rejected=args.include_rejected)
+                if args.json_output:
+                    _emit_json(found.to_dict())
+                else:
+                    _render_library_search(found)
+                return 0
             if args.library_command == "import":
                 result = backfill(cfg.library_root, vault=cfg.vault_path if cfg.has_vault else None, dry_run=args.dry_run)
                 ok = not result["unreadable_artifacts"]
