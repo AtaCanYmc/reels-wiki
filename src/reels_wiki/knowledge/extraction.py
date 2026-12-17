@@ -8,8 +8,6 @@ cited evidence text keep the item but mark it ``needs_review``.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +25,7 @@ from ..core.knowledge import (
     knowledge_item_id,
 )
 from ..core.models import AtomicNoteSynthesis, EvidenceSegment, RawReelArtifact
+from .guards import unsupported_reasons
 
 _FOR_FUTURE_AGENT_KINDS = ("technique", "how_to")
 
@@ -97,30 +96,6 @@ def build_evidence_window(artifact: RawReelArtifact, max_chars_per_chunk: int) -
     return EvidenceWindow(source_id=v3.source_id or "", chunks=chunks, all_ids={s.id: s for s in segments})
 
 
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
-_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
-
-
-def _norm_number(token: str) -> str:
-    return token.replace(",", "").replace(".", "")
-
-
-def _unsupported(statement: str, cited: list[EvidenceSegment]) -> str | None:
-    """Return ``unsupported_timestamp`` or ``unsupported_number`` when the statement has a clock time or number
-    that appears in none of the cited texts. Digits are compared after removing separators (1,000 == 1.000)."""
-    text = unicodedata.normalize("NFKC", statement)
-    haystack = unicodedata.normalize("NFKC", " ".join(s.text for s in cited))
-    for t in _TIME_RE.findall(text):
-        if t not in haystack:
-            return "unsupported_timestamp"
-    text_wo_times = _TIME_RE.sub(" ", text)
-    known = {_norm_number(n) for n in _NUMBER_RE.findall(haystack)}
-    for n in _NUMBER_RE.findall(text_wo_times):
-        if _norm_number(n) not in known:
-            return "unsupported_number"
-    return None
-
-
 def _resolve_refs(refs: list[str], chunk: EvidenceChunk, window: EvidenceWindow) -> tuple[list[str], str | None, str]:
     ids: list[str] = []
     for ref in refs:
@@ -179,10 +154,11 @@ def validate_chunk(raw: dict[str, Any], chunk: EvidenceChunk, window: EvidenceWi
             reject(err, alias)
             continue
         validated = _validated(item, ids, window.source_id)
-        guard = _unsupported(item.statement, [chunk.segments[i] for i in ids])
-        if guard:
+        reasons = unsupported_reasons([item.statement, item.details or ""], [chunk.segments[i] for i in ids])
+        if reasons:
             validated.lifecycle = "needs_review"
-            reject(guard, "kept for review")
+            for reason in reasons:
+                reject(reason, "kept for review")
         if validated.item_id in seen:
             prior = seen[validated.item_id]
             prior.evidence_ids += [i for i in validated.evidence_ids if i not in prior.evidence_ids]

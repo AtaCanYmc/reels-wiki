@@ -26,7 +26,7 @@ Assertion = Literal["source_claim", "opinion", "observation", "instruction"]
 EntityType = Literal["product", "brand", "person", "organization", "tool", "place", "concept"]
 RejectionReason = Literal[
     "schema", "no_evidence", "unknown_evidence", "out_of_chunk", "duplicate",
-    "unsupported_number", "unsupported_timestamp", "empty_statement", "over_limit",
+    "unsupported_number", "unsupported_timestamp", "unsupported_url", "empty_statement", "over_limit",
 ]
 
 MAX_ITEMS_PER_CHUNK = 20

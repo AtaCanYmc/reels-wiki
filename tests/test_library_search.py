@@ -147,11 +147,11 @@ def test_v1_library_upgrades_with_backup_and_indexes_existing_rows(tmp_path: Pat
     store.import_artifact(_art(), storage_path=f"sources/reels/{SC}.json")
     with closing(sqlite3.connect(store.db_path)) as conn:  # simulate a library written by the LB-1 release
         conn.executescript(
-            "DROP TABLE items_fts; DROP TABLE evidence_fts; DELETE FROM schema_migrations WHERE version=2; "
+            "DROP TABLE items_fts; DROP TABLE evidence_fts; DELETE FROM schema_migrations WHERE version>=2; "
             "DELETE FROM meta WHERE key IN ('fts_policy_version','fts_item_weights','normalization_version');"
         )
     upgraded = LibraryStore(tmp_path)
-    assert upgraded.schema_version() == 2
+    assert upgraded.schema_version() == 3
     assert upgraded.backup_path(1).exists()
     assert search(upgraded, "redis").hits[0].source_id == SID
 
