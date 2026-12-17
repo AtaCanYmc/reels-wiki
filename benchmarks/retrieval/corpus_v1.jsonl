@@ -1,0 +1,40 @@
+{"doc_id": "d01", "lang": "tr", "title": "Redis TTL jitter", "caption": "Redis önbellekte TTL'e rastgele jitter ekle, sıcak anahtarlar aynı anda düşmesin.", "transcript": "Cache stampede'i önlemenin en kolay yolu süreleri biraz dağıtmak."}
+{"doc_id": "d02", "lang": "en", "title": "Cache stampede", "caption": "Prevent cache stampedes with request coalescing and early expiration.", "transcript": "When many requests miss the cache at once, only one should rebuild the value."}
+{"doc_id": "d03", "lang": "tr", "title": "Mercimek çorbası tarifi", "caption": "Kırmızı mercimek çorbası: soğan, havuç, bir kaşık salça ve kimyon.", "transcript": "Çorbayı blenderdan geçirip limonla servis edin."}
+{"doc_id": "d04", "lang": "en", "title": "Lentil soup", "caption": "Red lentil soup with cumin, carrot and a squeeze of lemon.", "transcript": "Blend until smooth and finish with chili butter."}
+{"doc_id": "d05", "lang": "tr", "title": "İstanbul'da kahvaltı", "caption": "İstanbul Kadıköy'de en iyi serpme kahvaltı mekanları.", "transcript": "Hafta sonu erken gidin, sıra oluyor."}
+{"doc_id": "d06", "lang": "en", "title": "Raycast shortcuts", "caption": "Raycast replaces Spotlight: clipboard history, window management and snippets.", "transcript": "Set a hotkey for clipboard history and you will use it every day."}
+{"doc_id": "d07", "lang": "tr", "title": "Raycast ipuçları", "caption": "Raycast ile pano geçmişi ve pencere yönetimi tek kısayolda.", "transcript": "Snippet özelliğiyle sık yazdığınız metinleri hızla ekleyin."}
+{"doc_id": "d08", "lang": "en", "title": "Pomodoro technique", "caption": "Work for 25 minutes, then take a 5 minute break. After four rounds take a longer break.", "transcript": ""}
+{"doc_id": "d09", "lang": "tr", "title": "Odaklanma tekniği", "caption": "Pomodoro: 25 dakika çalış, 5 dakika mola ver.", "transcript": "Telefonu başka odaya koymak odaklanmayı ciddi artırıyor."}
+{"doc_id": "d10", "lang": "en", "title": "SQLite WAL mode", "caption": "Turn on WAL mode in SQLite so readers do not block writers.", "transcript": "Use synchronous NORMAL with WAL for a good durability and speed balance."}
+{"doc_id": "d11", "lang": "en", "title": "Postgres indexes", "caption": "A partial index in Postgres only covers rows that match a WHERE clause.", "transcript": "Great for soft-deleted rows or status columns."}
+{"doc_id": "d12", "lang": "tr", "title": "Kırmızı elbise kombini", "caption": "Kırmızı elbiseye siyah ceket ve bej çanta çok yakışır.", "transcript": "Topuklu yerine loafer ile daha günlük bir görünüm."}
+{"doc_id": "d13", "lang": "en", "title": "Capsule wardrobe", "caption": "A capsule wardrobe of 30 pieces that all combine with each other.", "transcript": "Start with neutral colors and add one accent color."}
+{"doc_id": "d14", "lang": "tr", "title": "Kır evi dekorasyonu", "caption": "Kır evi dekorasyonunda ahşap, keten ve doğal taş kullanın.", "transcript": ""}
+{"doc_id": "d15", "lang": "tr", "title": "Halı kiri temizleme", "caption": "Halıdaki kiri karbonat ve sirke ile çıkarın.", "transcript": "Önce lekeyi kurulayın, sonra karışımı sürün."}
+{"doc_id": "d16", "lang": "en", "title": "Git rebase vs merge", "caption": "Rebase rewrites history into a straight line; merge keeps the branch structure.", "transcript": "Never rebase a branch others have pulled."}
+{"doc_id": "d17", "lang": "tr", "title": "Git ipucu", "caption": "git commit --amend ile son commit mesajını düzelt.", "transcript": "Push ettiysen amend yapmadan önce iki kez düşün."}
+{"doc_id": "d18", "lang": "en", "title": "Python typing", "caption": "Use TypedDict for JSON-like dicts and Protocol for duck typing.", "transcript": "mypy strict mode catches most None bugs."}
+{"doc_id": "d19", "lang": "en", "title": "Ads giveaway", "caption": "Follow, like and tag three friends to win a free phone!", "transcript": ""}
+{"doc_id": "d20", "lang": "tr", "title": "Çekiliş", "caption": "Takip et, beğen, üç arkadaşını etiketle, iPhone kazan!", "transcript": ""}
+{"doc_id": "d21", "lang": "en", "title": "Spaced repetition", "caption": "Spaced repetition: review cards just before you would forget them.", "transcript": "Anki schedules reviews with growing intervals."}
+{"doc_id": "d22", "lang": "tr", "title": "Aralıklı tekrar", "caption": "Aralıklı tekrar ile kelime ezberi: Anki kartlarını her gün 10 dakika çalış.", "transcript": ""}
+{"doc_id": "d23", "lang": "en", "title": "Figma auto layout", "caption": "Figma auto layout makes buttons resize with their label.", "transcript": "Use hug contents for width and fixed padding."}
+{"doc_id": "d24", "lang": "tr", "title": "Figma ipucu", "caption": "Figma'da auto layout ile butonlar yazıya göre büyür.", "transcript": ""}
+{"doc_id": "d25", "lang": "en", "title": "Sourdough starter", "caption": "Feed your sourdough starter equal weights of flour and water daily.", "transcript": "It is ready when it doubles within six hours."}
+{"doc_id": "d26", "lang": "tr", "title": "Ekşi maya", "caption": "Ekşi mayayı her gün eşit un ve suyla besleyin.", "transcript": "Altı saatte iki katına çıkıyorsa hazır."}
+{"doc_id": "d27", "lang": "en", "title": "Docker layer caching", "caption": "Copy requirements before source code so Docker reuses the dependency layer.", "transcript": ""}
+{"doc_id": "d28", "lang": "tr", "title": "Docker katman önbelleği", "caption": "Dockerfile'da önce requirements dosyasını kopyala, bağımlılık katmanı önbellekte kalsın.", "transcript": ""}
+{"doc_id": "d29", "lang": "en", "title": "Running form", "caption": "Shorter strides and higher cadence reduce knee load when running.", "transcript": ""}
+{"doc_id": "d30", "lang": "tr", "title": "Koşu tekniği", "caption": "Daha kısa adım ve yüksek kadans dizlere binen yükü azaltır.", "transcript": ""}
+{"doc_id": "d31", "lang": "en", "title": "Notion vs Obsidian", "caption": "Obsidian stores plain Markdown files locally; Notion is a hosted database.", "transcript": ""}
+{"doc_id": "d32", "lang": "tr", "title": "Not alma uygulaması", "caption": "Obsidian notları yerel Markdown dosyası olarak saklar.", "transcript": "Yedekleme için klasörü git ile senkronlayın."}
+{"doc_id": "d33", "lang": "en", "title": "Meme", "caption": "When the code works on the first try.", "transcript": ""}
+{"doc_id": "d34", "lang": "tr", "title": "Şaka", "caption": "Pazartesi sabahı ben.", "transcript": ""}
+{"doc_id": "d35", "lang": "en", "title": "Lighthouse performance", "caption": "Lazy load offscreen images and preload the hero image to improve LCP.", "transcript": ""}
+{"doc_id": "d36", "lang": "tr", "title": "Site hızı", "caption": "Görünmeyen görselleri lazy load yap, ana görseli preload et; LCP iyileşir.", "transcript": ""}
+{"doc_id": "d37", "lang": "en", "title": "Budget rule", "caption": "The 50/30/20 rule: needs, wants and savings.", "transcript": ""}
+{"doc_id": "d38", "lang": "tr", "title": "Bütçe kuralı", "caption": "50/30/20 kuralı: ihtiyaçlar, istekler ve birikim.", "transcript": ""}
+{"doc_id": "d39", "lang": "en", "title": "Kubernetes probes", "caption": "Readiness probes gate traffic; liveness probes restart stuck containers.", "transcript": ""}
+{"doc_id": "d40", "lang": "tr", "title": "Kahve demleme", "caption": "V60 ile kahve: 15 gram kahve, 250 ml su, 93 derece.", "transcript": "İlk 30 saniye ön demleme yapın."}

@@ -187,3 +187,12 @@ def test_cli_library_search_without_a_vault(tmp_path: Path, monkeypatch, capsys)
     assert main(["--json", "library", "search", "önbellek"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["hits"][0]["source_id"] == SID and out["mode"] == "and"
+
+
+def test_title_only_match_finds_the_source(tmp_path: Path) -> None:
+    s = LibraryStore(tmp_path)
+    art = _other("TITLE000001", "Work 25 minutes, rest 5.")
+    art.title = "Pomodoro technique"
+    s.import_artifact(art, storage_path="x.json")
+    [hit] = search(s, "pomodoro").hits
+    assert hit.kind == "source" and hit.title == "Pomodoro technique"

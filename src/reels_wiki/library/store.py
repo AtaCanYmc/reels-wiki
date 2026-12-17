@@ -152,6 +152,7 @@ class LibraryStore:
                 artifact.upload_date, int(artifact.duration * 1000) if artifact.duration else None, now, now,
             ),
         )
+        index_source_title(conn, sid, artifact.title)
         return sid
 
     def record_capture(
@@ -312,6 +313,18 @@ def index_evidence(conn: sqlite3.Connection, evidence_id: str, source_id: str, t
     conn.execute("INSERT INTO evidence_fts (evidence_id, source_id, body) VALUES (?,?,?)", (evidence_id, source_id, normalize_search(text)))
 
 
+TITLE_ROW = "title"  # evidence_fts rows with this evidence_id hold a source's title, not stored evidence
+
+
+def index_source_title(conn: sqlite3.Connection, source_id: str, title: str | None) -> None:
+    """Titles are metadata, not evidence; they are searchable so a title-only match still finds the source."""
+    conn.execute("DELETE FROM evidence_fts WHERE source_id=? AND evidence_id=?", (source_id, TITLE_ROW))
+    if title and title.strip():
+        conn.execute(
+            "INSERT INTO evidence_fts (evidence_id, source_id, body) VALUES (?,?,?)", (TITLE_ROW, source_id, normalize_search(title))
+        )
+
+
 def index_item(conn: sqlite3.Connection, item_id: str) -> None:
     """(Re)index one item with user overrides applied, so edited text is what search finds."""
     conn.execute("DELETE FROM items_fts WHERE item_id=?", (item_id,))
@@ -342,6 +355,8 @@ def rebuild_search_index(conn: sqlite3.Connection) -> dict[str, int]:
     ev = conn.execute("SELECT evidence_id, source_id, text FROM evidence").fetchall()
     for eid, sid, text in ev:
         index_evidence(conn, eid, sid, text)
+    for sid, title in conn.execute("SELECT source_id, title FROM sources").fetchall():
+        index_source_title(conn, sid, title)
     items = [r[0] for r in conn.execute("SELECT item_id FROM knowledge_items")]
     for iid in items:
         index_item(conn, iid)

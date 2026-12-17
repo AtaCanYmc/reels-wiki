@@ -134,7 +134,7 @@ Depends on M4 and retrieval integrity in M2.
 
 - [ ] RW-601 Chunk-level index with stable IDs, source/evidence links, model fingerprint, incremental rebuild and metadata filters. Hybrid BM25/vector retrieval with RRF or measured alternative; optional reranker.
 - [ ] RW-602 Citation-grounded answer generation with abstention, conflicting-source presentation, local provider support and token budget. Expose `reels-sync ask` and read-only `ask_knowledge` MCP tool; Studio chat later.
-- [ ] RW-603 Retrieval and answer evaluation: Recall@10 >=90% proposed, MRR/nDCG, citation precision, abstention accuracy, Turkish/English cross-language queries, stale/deleted note tests.
+- [ ] RW-603 Retrieval and answer evaluation: Recall@10 >=90% proposed, MRR/nDCG, citation precision, abstention accuracy, Turkish/English cross-language queries, stale/deleted note tests. Status: offline lexical gate tested on a 40-document seed corpus (LB-4, `benchmarks/eval_retrieval.py`); library FTS nDCG@10 0.961 vs 0.957 for today's blend. Corpus still below the 300-item target; answer and citation evaluation not started.
 - [ ] RW-604 Smart review and digest: source diversity, unreviewed concepts, recurring themes and actionable items; evidence links throughout.
 - [ ] RW-605 Optional flashcards, Anki export and spaced repetition after review workflow proves useful; no invented answers or mandatory hosted service.
 
