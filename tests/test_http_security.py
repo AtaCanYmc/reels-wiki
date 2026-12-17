@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
 import threading
 from pathlib import Path
 
@@ -143,6 +144,45 @@ def test_secret_redaction_and_queue_error_masking(tmp_path: Path) -> None:
         err = json.loads(raw)["items"][0]["error"]
         assert "gsk_1234567890abcdef" not in err
         assert "AIzaSyD1234567890abc" not in err
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_cors_origin_rejects_malformed_and_crlf_extension_origins(tmp_path: Path) -> None:
+    server = make_http_server(Config(vault_path=tmp_path), port=0, token="sec-tok")
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # Malformed extension origin with extra path/characters must be rejected
+        status_bad, hdrs_bad, _ = _raw_request(
+            port,
+            "OPTIONS",
+            "/ingest",
+            headers={"Origin": "chrome-extension://abcdefghijklmnop/evil"},
+        )
+        assert status_bad == 403
+        assert hdrs_bad.get("access-control-allow-origin") is None
+
+        # Folded Origin header (obs-fold) containing CRLF must not be echoed or split response headers
+        raw_req = (
+            f"OPTIONS /ingest HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{port}\r\n"
+            "Origin: chrome-extension://abcdefghijklmnop\r\n"
+            " X-Injected: evil\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii")
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(raw_req)
+            chunks: list[bytes] = []
+            while chunk := sock.recv(4096):
+                chunks.append(chunk)
+        raw_resp = b"".join(chunks).decode("iso-8859-1")
+        assert raw_resp.startswith("HTTP/1.0 403 ")
+        assert "X-Injected:" not in raw_resp
+        assert "Access-Control-Allow-Origin:" not in raw_resp
     finally:
         server.shutdown()
         server.server_close()

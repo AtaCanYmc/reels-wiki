@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,7 +28,7 @@ from .task_runner import TaskBusy, TaskRunner
 logger = logging.getLogger("reels_wiki.http")
 _MAX_BODY_BYTES = 16 * 1024
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_ALLOWED_ORIGIN_PREFIXES = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
+_ALLOWED_EXTENSION_ORIGIN_RE = re.compile(r"(?:chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
 _ALLOWED_STATIC_ORIGINS = {"app://obsidian.md"}
 # Sent with every response (Studio S0). JSON gets a CSP that allows nothing; HTML pages get their own.
 _COMMON_SECURITY_HEADERS = (
@@ -97,12 +98,14 @@ def make_http_server(
             return _extract_hostname(host_hdr) in allowed_hosts
 
         def _origin_allowed(self, origin: str) -> bool:
+            if "\r" in origin or "\n" in origin:
+                return False
             clean = origin.strip().rstrip("/")
             if not clean:
                 return True
             if clean in extra_origins or clean in _ALLOWED_STATIC_ORIGINS:
                 return True
-            if clean.startswith(_ALLOWED_ORIGIN_PREFIXES):
+            if _ALLOWED_EXTENSION_ORIGIN_RE.fullmatch(clean):
                 return True
             return clean in self._local_origins()
 
@@ -126,7 +129,8 @@ def make_http_server(
         def _send_cors_headers(self) -> None:
             origin = self.headers.get("Origin", "").strip()
             if origin and self._origin_allowed(origin):
-                self.send_header("Access-Control-Allow-Origin", origin)
+                safe_origin = origin.replace("\r", "").replace("\n", "")
+                self.send_header("Access-Control-Allow-Origin", safe_origin)
                 self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
