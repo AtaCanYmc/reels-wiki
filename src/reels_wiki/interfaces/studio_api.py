@@ -28,6 +28,7 @@ from ..storage.sqlite_queue import LATEST_SCHEMA_VERSION, QUEUE_DB_REL, SQLiteQu
 STUDIO_ASSETS: dict[str, str] = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
+    "config.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
 }
 STUDIO_CSP = (

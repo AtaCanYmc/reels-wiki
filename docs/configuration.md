@@ -98,6 +98,7 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `write_api` | `false` | Opt-in. Enables the Developer Studio write routes (`POST /v1/captures`, `POST /v1/tasks`, `POST /v1/queue/jobs/<shortcode>/requeue`, `POST /v1/library/items/<item_id>/review`). They also need the API token and refuse any non-loopback `Origin`. The v0 routes (`/ingest`, `/process`, ...) are not affected. See [Developer Studio](studio.md#write-routes) |
+| `config_editor` | `local` | Who may use the Studio [configuration manager](studio.md#configuration-manager): `local` (clients on this computer, with the token), `remote` (any client with the token) or `off`. Saving there also needs `write_api` or `reels-sync studio --setup` |
 
 ## Queue Execution (`queue:`)
 
