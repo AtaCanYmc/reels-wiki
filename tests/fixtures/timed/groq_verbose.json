@@ -1,0 +1,10 @@
+{
+  "task": "transcribe",
+  "language": "english",
+  "duration": 9.9,
+  "text": " Cache stampedes hit hot keys. Add jitter to the TTL.",
+  "segments": [
+    {"id": 0, "seek": 0, "start": 0.0, "end": 2.48, "text": " Cache stampedes hit hot keys.", "tokens": [1], "temperature": 0.0, "avg_logprob": -0.2, "compression_ratio": 1.1, "no_speech_prob": 0.01},
+    {"id": 1, "seek": 0, "start": 2.48, "end": 5.12, "text": " Add jitter to the TTL.", "tokens": [2], "temperature": 0.0, "avg_logprob": -0.2, "compression_ratio": 1.1, "no_speech_prob": 0.01}
+  ]
+}

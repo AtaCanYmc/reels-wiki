@@ -103,7 +103,7 @@ def test_extraction_modes_fast_and_deep(tmp_path: Path) -> None:
     with (
         patch("reels_wiki.pipeline.extractor._fetch_metadata", return_value=fake_meta),
         patch("reels_wiki.pipeline.extractor._fetch_subtitles", return_value=""),
-        patch("reels_wiki.pipeline.extractor._transcribe", return_value=("Spoken Redis insight", "groq")) as mock_w2,
+        patch("reels_wiki.pipeline.extractor._transcribe", return_value=("Spoken Redis insight", "groq", [])) as mock_w2,
         patch("reels_wiki.pipeline.extractor._vision_notes", return_value="Diagram on screen") as mock_v2,
     ):
         art_deep = extract_reel("https://www.youtube.com/shorts/abcdefghijk", "yt_abcdefghijk", cfg_deep)

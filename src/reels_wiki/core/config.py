@@ -35,6 +35,8 @@ class ExtractionConfig(BaseModel):
     cookies_file: Path | None = None
     cookies_from_browser: str | None = None
     ffmpeg_path: str = "ffmpeg"
+    # EV-1: keep subtitle cue and Whisper segment times as timed evidence. Off by default for one release.
+    timed_segments: bool = False
 
     @field_validator("cookies_file")
     @classmethod

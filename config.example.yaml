@@ -25,6 +25,7 @@ extraction:
   cookies_file: null         # Netscape cookies.txt exported from your browser
   cookies_from_browser: null # e.g. chrome, firefox, "chrome:Profile 1"
   ffmpeg_path: ffmpeg
+  timed_segments: false      # keep subtitle cue and Whisper segment times as timed evidence
 
 synthesis:
   provider: groq             # groq | gemini | ollama
