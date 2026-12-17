@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from typing import Callable
+import threading
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -98,3 +100,91 @@ def safe_get(
     finally:
         if own:
             http.close()
+
+
+# ---------------------------------------------------------------------------------------------- offline mode
+class OfflineModeError(ConnectionRefusedError):
+    """A network connection was refused because mock mode allows only loopback traffic (Studio S3)."""
+
+
+_LOOPBACK_NAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", ""})
+_guard_lock = threading.Lock()
+_guard_depth = 0
+_guard_blocked: list[str] = []
+_orig_connect: Callable[..., Any] | None = None
+_orig_connect_ex: Callable[..., Any] | None = None
+_orig_getaddrinfo: Callable[..., Any] | None = None
+
+
+def _is_loopback_host(host: object) -> bool:
+    if not isinstance(host, str):
+        return False
+    name = host.strip("[]").split("%", 1)[0].lower()
+    if name in _LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def _check_address(address: object) -> None:
+    if isinstance(address, (str, bytes)):  # AF_UNIX path
+        return
+    host = address[0] if isinstance(address, tuple) and address else None
+    if not _is_loopback_host(host):
+        _guard_blocked.append(str(host))
+        raise OfflineModeError(f"mock mode is offline: refused connection to {host!r}")
+
+
+def _guarded_connect(self: socket.socket, address: Any) -> Any:
+    _check_address(address)
+    assert _orig_connect is not None
+    return _orig_connect(self, address)
+
+
+def _guarded_connect_ex(self: socket.socket, address: Any) -> Any:
+    _check_address(address)
+    assert _orig_connect_ex is not None
+    return _orig_connect_ex(self, address)
+
+
+def _guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "ignore")
+    if host is not None and not _is_loopback_host(host):
+        _guard_blocked.append(str(host))
+        raise OfflineModeError(f"mock mode is offline: refused name lookup for {host!r}")
+    assert _orig_getaddrinfo is not None
+    return _orig_getaddrinfo(host, *args, **kwargs)
+
+
+@contextmanager
+def offline_guard() -> Iterator[list[str]]:
+    """Refuse every non-loopback connection and name lookup in this process while active.
+
+    Re-entrant and shared across threads: the socket functions are patched on the first entry and restored on
+    the last exit. Yields the list of refused hosts. Loopback stays allowed so the local HTTP server keeps working.
+    """
+    global _guard_depth, _orig_connect, _orig_connect_ex, _orig_getaddrinfo
+    with _guard_lock:
+        if _guard_depth == 0:
+            _guard_blocked.clear()
+            _orig_connect, _orig_connect_ex, _orig_getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
+            socket.socket.connect = _guarded_connect  # type: ignore[method-assign,assignment]
+            socket.socket.connect_ex = _guarded_connect_ex  # type: ignore[method-assign,assignment]
+            socket.getaddrinfo = _guarded_getaddrinfo
+        _guard_depth += 1
+    try:
+        yield _guard_blocked
+    finally:
+        with _guard_lock:
+            _guard_depth -= 1
+            if _guard_depth == 0 and _orig_connect is not None and _orig_connect_ex is not None and _orig_getaddrinfo is not None:
+                socket.socket.connect = _orig_connect  # type: ignore[method-assign]
+                socket.socket.connect_ex = _orig_connect_ex  # type: ignore[method-assign]
+                socket.getaddrinfo = _orig_getaddrinfo
+
+
+def offline_guard_active() -> bool:
+    return _guard_depth > 0

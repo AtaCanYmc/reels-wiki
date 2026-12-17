@@ -32,6 +32,7 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | `telegram` | Start long-polling Telegram share capture bot | None |
 | `mcp` | Start MCP server over stdio | None |
 | `serve` | Start 8-endpoint HTTP server (`/health`, `/stats`, `/queue`, `/search`, `/ingest` with optional `process: true`, `/process`, `/reprocess`, `/digest`) | `--host`, `--port` |
+| `studio` | Start the HTTP server and print the Developer Studio URL; `--mock` runs offline with fixtures and the mock provider | `--host`, `--port`, `--mock`, `--sandbox`, `--fixtures`, `--no-seed`, `--process` |
 | `digest` | Generate summary note grouping recent vault notes by tag | `--days N`, `--tag TAG`, `--dry-run` |
 | `search <query>` | Search vault notes via hybrid keyword + local embeddings (`sources/.embeddings.sqlite`) | `--limit N`, `--backend`, `--reindex` |
 | `review` | Interactively promote, retag, or archive `status: inbox` vault notes | `--limit N` |

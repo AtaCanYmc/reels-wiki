@@ -12,6 +12,7 @@ body { margin: 0; background: var(--bg); }
 .top h1 { font-size: 16px; margin: 0; }
 .grow { flex: 1; }
 .tag { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.tag.mock { color: var(--warn); border-color: var(--warn); font-weight: 600; }
 .auth { display: flex; gap: 6px; align-items: center; }
 .auth label { color: var(--muted); }
 input, select, button { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }

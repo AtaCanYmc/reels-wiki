@@ -29,7 +29,7 @@ GLOBAL_FLAGS := $(if $(CONFIG),--config "$(CONFIG)",) $(if $(VAULT),--vault "$(V
 .PHONY: help venv install install-dev install-local install-all update-yt-dlp init-config init doctor \
         test test-fast test-match test-cov lint typecheck check-docs check-release check-site verify \
         demo stats stats-json ingest import-ig process-dry process retry-failed reprocess reprocess-all \
-        search digest-dry digest telegram mcp serve \
+        search digest-dry digest telegram mcp serve studio studio-mock \
         library-import library-import-dry library-doctor library-repair library-search library-search-json \
         benchmark benchmark-json retrieval-eval retrieval-gate retrieval-baseline api-test \
         docker-build docker-process docker-telegram build build-extension build-obsidian-plugin build-safari-extension clean-cache clean clean-all
@@ -184,6 +184,9 @@ serve: ## Start local HTTP server: v0 ingest routes and read-only /v1 library AP
 studio: ## Start the local HTTP server and print the Developer Studio URL (/studio)
 	@echo "Developer Studio: http://$(HOST):$(PORT)/studio (paste the token printed below)"
 	$(REELS_SYNC) $(GLOBAL_FLAGS) serve --host $(HOST) --port $(PORT)
+
+studio-mock: ## Start the Studio offline over a seeded sandbox (SANDBOX=./reels-wiki-studio-sandbox); no paid calls
+	$(REELS_SYNC) studio --mock --sandbox $(or $(SANDBOX),reels-wiki-studio-sandbox) --process --host $(HOST) --port $(PORT)
 
 # --- Library
 library-import: ## Backfill the library from stored artifacts and the queue (idempotent)

@@ -69,13 +69,15 @@ function renderHealth(h) {
       issues: (h.reconcile.issues || []).slice(0, 10).map((i) => i.kind + ':' + (i.shortcode || i.path || '')).join(', ') }));
   }
   $('health').replaceChildren(...cards);
-  $('mode').textContent = h.settings.has_vault ? 'vault + library' : 'library only';
+  $('mode').textContent = (h.settings.mock_enabled ? 'MOCK · ' : '') + (h.settings.sandbox ? 'sandbox · ' : '')
+    + (h.settings.has_vault ? 'vault + library' : 'library only');
+  $('mode').classList.toggle('mock', !!h.settings.mock_enabled);
 }
 
 function renderProviders(p) {
   const rows = p.synthesis.map((s) => [s.name, s.role || '', s.model || '', s.key_set === null ? 'not needed' : s.key_set ? 'set' : 'not set', pill(s.ready)]);
   rows.push(['transcription: ' + p.transcription.provider, p.transcription.enabled ? 'enabled' : 'off', p.transcription.model, '', pill(p.transcription.ready)]);
-  rows.push(['vision: ' + p.vision.provider, p.vision.enabled ? 'enabled' : 'off', p.vision.model + ' x' + p.vision.frames, '', pill(p.vision.ready)]);
+  rows.push(['vision: ' + p.vision.provider, p.vision.enabled ? 'enabled' : 'off', p.vision.model ? p.vision.model + ' x' + p.vision.frames : '', '', pill(p.vision.ready)]);
   $('providers').replaceChildren(
     table(['Provider', 'Role', 'Model', 'Key', 'Ready'], rows),
     el('p', { class: p.paid_calls_possible ? 'hint' : 'muted' }, p.paid_calls_possible

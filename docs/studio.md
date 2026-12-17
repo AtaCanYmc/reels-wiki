@@ -14,6 +14,22 @@ reels-sync serve            # or: make serve
 
 Open `http://127.0.0.1:8765/studio` and paste the API token that `serve` prints (or the value of `REELS_WIKI_HTTP_TOKEN`). The token is kept in the browser tab's `sessionStorage` only and is sent as a bearer header.
 
+## Mock mode and sandbox
+
+```bash
+reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or: make studio-mock
+```
+
+`reels-sync studio` starts the same server as `serve` and prints the Studio URL. With `--mock` it runs without paid API calls:
+
+- Extraction returns synthetic fixture artifacts (Turkish and English, captions, transcripts, OCR and visual segments, one empty reel that is skipped). `--fixtures <dir>` adds `<shortcode>.json` files that override them.
+- Synthesis uses the built-in `mock` provider, which builds knowledge items only from the cited evidence lines it is given.
+- Queue processing and reprocessing run under an offline guard: any connection to a non-loopback host fails with `OfflineModeError`, so a code path that would reach a real provider fails the job instead of spending money.
+- `--sandbox <dir>` (default `./reels-wiki-studio-sandbox`) uses a library-only config in that folder, never your vault or library. The folder gets a `.reels-sandbox` marker; a non-empty folder without it is refused. The sandbox turns on fencing, the library, Artifact V3 and the knowledge contract.
+- The sandbox queue is seeded with the bundled fixture URLs unless `--no-seed` is given; `--process` processes them before the server starts.
+
+Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. The mode tag at the top of the Studio shows `MOCK`, and System Diagnostics lists the mock providers with `paid_calls_possible: false`.
+
 ## Panels
 
 | Panel | Status | Routes |
@@ -61,3 +77,4 @@ All routes need the API token and return `api_version: 1`.
 - Secrets never leave the server: API keys, the Telegram token and chat id, and the HTTP token are reported as set or not set, and every string in a response passes through secret redaction.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
 - The Studio renders all data as text, never as HTML.
+- Mock mode blocks outbound network connections while processing and never writes outside the sandbox folder when `--sandbox` is used.

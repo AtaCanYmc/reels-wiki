@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable
 
 from filelock import FileLock, Timeout
 
 from ..core.config import Config
+from ..core.egress import offline_guard
 from ..core.exporter import NoteContext, get_exporter
 from ..core.models import AtomicNoteSynthesis, QueueItem, RawReelArtifact
 from ..ingestion.queue_manager import QueueManager
@@ -262,6 +264,11 @@ def _run_items(
     return summary
 
 
+def _network_scope(cfg: Config):
+    """Mock mode runs under the offline guard: any non-loopback connection fails the job instead of costing money."""
+    return offline_guard() if cfg.mock.enabled else nullcontext()
+
+
 def process_queue(
     cfg: Config,
     *,
@@ -293,8 +300,9 @@ def process_queue(
         if keeper is not None:
             keeper.start()
         try:
-            return _run_items(cfg, queue, items, summary, re_extract=re_extract, workers=workers,
-                              on_event=on_event, keeper=keeper)
+            with _network_scope(cfg):
+                return _run_items(cfg, queue, items, summary, re_extract=re_extract, workers=workers,
+                                  on_event=on_event, keeper=keeper)
         finally:
             if keeper is not None:
                 keeper.stop()
@@ -327,17 +335,23 @@ def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bo
         if keeper is not None:
             keeper.start()
         try:
-            for sc in targets:
-                item = known.get(sc)
-                if item is None:
-                    result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
-                else:
-                    # Fenced mode: reprocess claims the job like process does (decision D11).
-                    result = process_item(cfg, queue, item, reuse_artifact_only=True, keeper=keeper)
-                _tally(summary, result, on_event)
+            with _network_scope(cfg):
+                _reprocess_targets(cfg, queue, known, targets, summary, keeper, on_event)
         finally:
             if keeper is not None:
                 keeper.stop()
         return summary
     finally:
         lock.release()
+
+
+def _reprocess_targets(cfg: Config, queue: QueueManager, known: dict[str, QueueItem], targets: list[str], summary: dict,
+                       keeper: LeaseKeeper | None, on_event: Progress | None) -> None:
+    for sc in targets:
+        item = known.get(sc)
+        if item is None:
+            result = {"status": "failed", "shortcode": sc, "error": "unknown shortcode (not in the queue)"}
+        else:
+            # Fenced mode: reprocess claims the job like process does (decision D11).
+            result = process_item(cfg, queue, item, reuse_artifact_only=True, keeper=keeper)
+        _tally(summary, result, on_event)

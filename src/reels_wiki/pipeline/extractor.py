@@ -492,7 +492,13 @@ def _infer_platform(shortcode: str) -> str:
 
 # ---------------------------------------------------------------------- public API
 def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
-    """Run multimodal extraction according to ``cfg.extraction.mode`` and return a :class:`RawReelArtifact`."""
+    """Run multimodal extraction according to ``cfg.extraction.mode`` and return a :class:`RawReelArtifact`.
+
+    In mock mode (Studio S3) a fixture artifact is returned instead and nothing is downloaded."""
+    if cfg.mock.enabled:
+        from ..extractors.fixture import fixture_artifact  # lazy: the extractors package imports this module
+
+        return fixture_artifact(url, shortcode, cfg)
     ecfg = cfg.extraction
     mode = ecfg.mode
 
