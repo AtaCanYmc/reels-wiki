@@ -288,9 +288,19 @@ def make_http_server(
                 if ok and ok2:
                     self._send_json(200, library_api.list_sources(store, limit=limit, offset=offset or 0))
                 return
+            if route.startswith("/v1/library/sources/") and route.endswith("/runs") and len(route) > len("/v1/library/sources//runs"):
+                key = unquote(route[len("/v1/library/sources/"):-len("/runs")])
+                found = library_api.list_runs(store, key)
+                if found is None:
+                    self._send_json(404, {"api_version": library_api.API_VERSION, "error": "unknown source"})
+                else:
+                    self._send_json(200, found)
+                return
             for prefix, getter, kind in (
                 ("/v1/library/sources/", library_api.get_source, "source"),
                 ("/v1/library/items/", library_api.get_item, "item"),
+                ("/v1/library/runs/", library_api.get_run, "run"),
+                ("/v1/library/evidence/", library_api.get_evidence, "evidence"),
             ):
                 if route.startswith(prefix) and len(route) > len(prefix):
                     key = unquote(route[len(prefix):])

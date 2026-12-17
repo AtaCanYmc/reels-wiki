@@ -287,11 +287,13 @@ class LibraryStore:
 
     def evidence_for(self, source_id: str) -> list[dict[str, Any]]:
         """Evidence of the source's current artifact, in artifact order, with full provenance."""
-        cols = ("evidence_id", "modality", "start_ms", "end_ms", "timing_source", "text", "run_id", "first_artifact_id", "artifact_id")
+        cols = ("evidence_id", "modality", "start_ms", "end_ms", "timing_source", "text", "run_id", "first_artifact_id", "artifact_id",
+                "frame_pts_ms", "producer", "model", "language", "confidence")
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT e.evidence_id, e.modality, e.start_ms, e.end_ms, e.timing_source, e.text, e.run_id, "
-                "e.first_artifact_id, a.artifact_id FROM artifacts a JOIN artifact_evidence ae ON ae.artifact_id=a.artifact_id "
+                "e.first_artifact_id, a.artifact_id, e.frame_pts_ms, e.producer, e.model, e.language, e.confidence "
+                "FROM artifacts a JOIN artifact_evidence ae ON ae.artifact_id=a.artifact_id "
                 "JOIN evidence e ON e.evidence_id=ae.evidence_id WHERE a.source_id=? AND a.is_current=1 ORDER BY ae.segment_order",
                 (source_id,),
             ).fetchall()

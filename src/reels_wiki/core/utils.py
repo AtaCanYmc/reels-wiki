@@ -1,6 +1,7 @@
 """Small filesystem/text helpers shared across modules."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tempfile
@@ -84,3 +85,8 @@ def redact_secrets(text: str, extra_secrets: list[str] | None = None) -> str:
     for lit in literals:
         out = out.replace(lit, "[REDACTED]")
     return out
+
+
+def lease_token_fingerprint(token: str | None) -> str | None:
+    """Short, non-reversible label for a fencing token, safe to show in a UI or a log."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8] if token else None

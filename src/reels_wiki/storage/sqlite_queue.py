@@ -1,7 +1,6 @@
 """Transactional SQLite Queue Engine V2 with WAL, worker leases, dead-letter queue, and event history."""
 from __future__ import annotations
 
-import hashlib
 import random
 import secrets
 import sqlite3
@@ -11,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..core.models import QueueItem, QueueStatus, utcnow_iso
-from ..core.utils import atomic_write_text
+from ..core.utils import atomic_write_text, lease_token_fingerprint
 
 QUEUE_DB_REL = "sources/.reels_queue.sqlite"
 DEFAULT_MAX_ATTEMPTS = 5
@@ -66,11 +65,6 @@ _JOB_VIEW_COLUMNS = (
     "attempts", "max_attempts", "lease_owner", "lease_token", "lease_epoch", "lease_expires_at", "heartbeat_at",
     "next_attempt_at", "last_error_class", "seq",
 )
-
-
-def lease_token_fingerprint(token: str | None) -> str | None:
-    """Short, non-reversible label for a fencing token, safe to show in a UI or a log."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8] if token else None
 
 
 def _seconds_between(start_iso: str | None, end_iso: str | None) -> int | None:

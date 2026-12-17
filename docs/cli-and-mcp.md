@@ -132,3 +132,4 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/library/items/<item_id>` | One item with citations |
 | `GET /v1/system/health`, `/config`, `/providers`, `/storage`, `/logs` | Read-only diagnostics for the [Developer Studio](studio.md) |
 | `GET /v1/queue/jobs`, `/v1/queue/jobs/<shortcode>`, `.../events` | Queue jobs with lease state and event history (Studio Queue Inspector) |
+| `GET /v1/library/sources/<source_id>/runs`, `/v1/library/runs/<run_id>`, `/v1/library/evidence/<evidence_id>` | Processing runs and evidence tracing (Studio Evidence Inspector) |

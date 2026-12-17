@@ -1,0 +1,20 @@
+meta {
+  name: v1 Library evidence-unknown
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{baseUrl}}/v1/library/evidence/ev_unknown
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 404
+  res.body.api_version: eq 1
+}

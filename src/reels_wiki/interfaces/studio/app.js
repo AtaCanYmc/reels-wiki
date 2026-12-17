@@ -212,7 +212,136 @@ function setAutoRefresh(on) {
   queueState.timer = on ? setInterval(() => { if (!$('panel-queue').hidden) { loadQueue(); if (queueState.selected) loadJob(queueState.selected); } }, 5000) : null;
 }
 
-const PANELS = { diagnostics: loadDiagnostics, queue: loadQueue };
+// ------------------------------------------------------------------ Evidence Inspector (S2)
+const MODALITIES = ['metadata', 'caption', 'subtitle', 'transcript', 'ocr', 'visual'];
+const evState = { source: null, segment: null, evidence: [] };
+const ms = (v) => v === null || v === undefined ? '' : (Math.floor(v / 60000) + ':' + String(Math.floor(v / 1000) % 60).padStart(2, '0') + '.' + String(v % 1000).padStart(3, '0'));
+const clip = (t, n = 140) => (t || '').length > n ? t.slice(0, n - 1) + '…' : (t || '');
+
+async function loadSources() {
+  try {
+    const data = await api('/v1/library/sources?limit=100');
+    const rows = data.sources.map((s) => {
+      const tr = el('tr', { class: 'clickable' + (evState.source === s.source_id ? ' selected' : '') },
+        el('td', { class: 'mono' }, s.source_id), el('td', {}, s.title || ''), el('td', {}, s.creator || ''),
+        el('td', { class: 'num' }, s.duration_ms ? ms(s.duration_ms) : ''), el('td', { class: 'num' }, String(s.item_count)), el('td', { class: 'mono' }, s.updated_at));
+      tr.addEventListener('click', () => loadSource(s.source_id));
+      return tr;
+    });
+    $('e-sources').replaceChildren(el('table', {},
+      el('thead', {}, el('tr', {}, ['Source', 'Title', 'Creator', 'Duration', 'Items', 'Updated'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '6', class: 'muted' }, 'The library has no sources yet. Enable library.enabled or run reels-sync library import.'))])));
+    setStatus(data.total + ' sources');
+  } catch (err) { setStatus(err.message, true); }
+}
+
+function renderTimeline(evidence, durationMs) {
+  const timed = evidence.filter((e) => e.start_ms !== null && e.start_ms !== undefined);
+  const span = Math.max(durationMs || 0, ...timed.map((e) => e.end_ms ?? e.start_ms), 1);
+  const rows = MODALITIES.filter((m) => evidence.some((e) => e.modality === m)).map((m) => {
+    const track = el('div', { class: 'tl-track' });
+    for (const e of timed.filter((x) => x.modality === m)) {
+      const seg = el('button', { class: 'tl-seg' + (e.end_ms === null || e.end_ms === undefined ? ' point' : '') + (evState.segment === e.evidence_id ? ' sel' : ''),
+        title: ms(e.start_ms) + ' ' + clip(e.text, 80), 'aria-label': m + ' at ' + ms(e.start_ms) });
+      seg.style.left = (100 * e.start_ms / span) + '%';
+      if (e.end_ms !== null && e.end_ms !== undefined) seg.style.width = Math.max(0.4, 100 * (e.end_ms - e.start_ms) / span) + '%';
+      seg.addEventListener('click', () => selectSegment(e.evidence_id));
+      track.append(seg);
+    }
+    const untimed = evidence.filter((x) => x.modality === m && (x.start_ms === null || x.start_ms === undefined)).length;
+    return el('div', { class: 'tl-row' }, el('span', { class: 'tl-label' }, m + (untimed ? ' (+' + untimed + ' untimed)' : '')), track);
+  });
+  $('e-timeline').replaceChildren(...rows, el('div', { class: 'tl-axis' }, el('span', {}, '0:00'), el('span', {}, ms(span))));
+}
+
+function renderSegments(evidence) {
+  $('e-segments').replaceChildren(table(['Start', 'End', 'Modality', 'Timing', 'Producer', 'Text'], []));
+  const tbody = $('e-segments').querySelector('tbody');
+  for (const e of evidence) {
+    const tr = el('tr', { class: 'clickable' + (evState.segment === e.evidence_id ? ' selected' : '') },
+      el('td', { class: 'mono' }, ms(e.start_ms)), el('td', { class: 'mono' }, ms(e.end_ms)), el('td', {}, e.modality),
+      el('td', {}, e.timing_source + (e.frame_pts_ms !== null && e.frame_pts_ms !== undefined ? ' (pts ' + ms(e.frame_pts_ms) + ')' : '')),
+      el('td', {}, [e.producer, e.model].filter(Boolean).join(' / ')), el('td', { class: 'excerpt' }, clip(e.text)));
+    tr.addEventListener('click', () => selectSegment(e.evidence_id));
+    tbody.append(tr);
+  }
+}
+
+async function selectSegment(id) {
+  evState.segment = id;
+  renderTimeline(evState.evidence, evState.duration);
+  renderSegments(evState.evidence);
+  try {
+    const t = await api('/v1/library/evidence/' + encodeURIComponent(id));
+    const ev = t.evidence;
+    const runBtn = t.run ? el('button', {}, 'Open run') : null;
+    if (runBtn) runBtn.addEventListener('click', () => loadRun(t.run.run_id));
+    $('e-trace').replaceChildren(...[
+      card('Segment', null, { id: ev.evidence_id, modality: ev.modality, time: ms(ev.start_ms) + (ev.end_ms !== null ? ' - ' + ms(ev.end_ms) : ''),
+        timing: ev.timing_source, 'frame pts': ms(ev.frame_pts_ms), producer: ev.producer, model: ev.model, language: ev.language,
+        confidence: ev.confidence, parents: (ev.parent_ids || []).join(', '), legacy: ev.legacy_id }),
+      el('pre', { class: 'logs' }, ev.text),
+      ev.deep_link ? el('p', {}, safeLink(ev.deep_link, 'Open at this time')) : null,
+      card('Source', null, { id: t.source.source_id, platform: t.source.platform, url: t.source.canonical_url }),
+      card('Captures', t.captures.length ? true : null, Object.fromEntries(t.captures.map((c, i) => [String(i + 1), c.client + ' at ' + c.captured_at]))
+        ),
+      card('Artifacts', null, Object.fromEntries(t.artifacts.map((a) => [a.artifact_id.slice(0, 16) + '…', 'v' + a.schema_version + ', #' + a.segment_order + (a.is_current ? ', current' : '')]))),
+      card('Run', null, t.run ? { id: t.run.run_id, kind: t.run.kind, status: t.run.status, pipeline: t.run.pipeline_version, started: t.run.started_at } : { run: 'missing' }),
+      runBtn,
+      card('Cited by', t.cited_by.length ? true : null, Object.fromEntries(t.cited_by.map((c) => [c.item_id.slice(0, 14) + '…', c.title + ' (' + c.role + ', ' + c.review_status + ')']))),
+    ].filter(Boolean));
+  } catch (err) { setStatus(err.message, true); }
+}
+
+async function loadSource(sourceId) {
+  evState.source = sourceId; evState.segment = null;
+  try {
+    const enc = encodeURIComponent(sourceId);
+    const [src, runs] = await Promise.all([api('/v1/library/sources/' + enc), api('/v1/library/sources/' + enc + '/runs')]);
+    evState.evidence = src.evidence; evState.duration = src.source.duration_ms;
+    $('e-source').hidden = false; $('e-run').hidden = true;
+    $('e-title').replaceChildren(safeLink(src.source.canonical_url, src.source.title || src.source.source_id));
+    $('e-sub').textContent = [src.source.source_id, src.source.creator, src.source.duration_ms ? ms(src.source.duration_ms) : null,
+      src.evidence.length + ' segments', src.items.length + ' items', src.artifact ? 'artifact v' + src.artifact.schema_version : 'no artifact'].filter(Boolean).join(' · ');
+    $('e-trace').replaceChildren(el('span', { class: 'muted' }, 'Select a segment.'));
+    renderTimeline(src.evidence, src.source.duration_ms);
+    renderSegments(src.evidence);
+    const tbody = el('tbody', {});
+    for (const r of runs.runs) {
+      const tr = el('tr', { class: 'clickable' }, el('td', { class: 'mono' }, r.started_at), el('td', {}, r.kind), el('td', {}, r.status),
+        el('td', {}, r.extraction_mode || ''), el('td', { class: 'num' }, String(r.tokens_in + r.tokens_out)),
+        el('td', { class: 'num' }, r.duration_ms === null ? '' : r.duration_ms + ' ms'), el('td', { class: 'num' }, String(r.evidence_count)),
+        el('td', { class: 'num' }, String(r.item_count)), el('td', { class: 'num' }, String(r.rejection_count)), el('td', { class: 'mono' }, r.run_id));
+      tr.addEventListener('click', () => loadRun(r.run_id));
+      tbody.append(tr);
+    }
+    $('e-runs').replaceChildren(el('table', {}, el('thead', {}, el('tr', {},
+      ['Started', 'Kind', 'Status', 'Mode', 'Tokens', 'Duration', 'Evidence', 'Items', 'Rejections', 'Run'].map((h) => el('th', {}, h)))), tbody));
+    loadSources();
+  } catch (err) { setStatus(err.message, true); }
+}
+
+async function loadRun(runId) {
+  try {
+    const d = await api('/v1/library/runs/' + encodeURIComponent(runId));
+    const r = d.run;
+    $('e-run').hidden = false;
+    $('e-run-title').textContent = 'Run ' + r.run_id;
+    $('e-run-body').replaceChildren(
+      el('div', { class: 'cards' },
+        card('Run', r.status === 'committed' ? true : r.status === 'failed' ? false : null, { kind: r.kind, status: r.status, pipeline: r.pipeline_version,
+          mode: r.extraction_mode, contract: r.contract_version, parent: r.parent_run_id, job: r.job_shortcode, lease: r.lease_token_fp, error: r.error }),
+        card('Usage', null, { 'tokens in': r.tokens_in, 'tokens out': r.tokens_out, 'cost (micro-units)': r.cost_micros,
+          duration: r.duration_ms === null ? 'not recorded' : r.duration_ms + ' ms', started: r.started_at, finished: r.finished_at })),
+      el('h3', {}, 'Stages'), el('pre', {}, JSON.stringify(r.stages, null, 2)),
+      el('h3', {}, 'Artifacts'), table(['Artifact', 'Schema', 'Current', 'Path'], d.artifacts.map((a) => [a.artifact_id, a.schema_version, a.is_current ? 'yes' : '', a.storage_path])),
+      el('h3', {}, 'Items'), table(['Item', 'Kind', 'Title', 'Review', 'Lifecycle'], d.items.map((i) => [i.item_id, i.kind, i.title, i.review_status, i.lifecycle])),
+      el('h3', {}, 'Rejections'), table(['#', 'Reason', 'Detail'], d.rejections.map((x) => [x.candidate_index, x.reason, x.detail || ''])));
+    $('e-run').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { setStatus(err.message, true); }
+}
+
+const PANELS = { diagnostics: loadDiagnostics, queue: loadQueue, evidence: loadSources };
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   currentPanel = name;
@@ -235,6 +364,7 @@ function init() {
   $('loglevel').addEventListener('change', () => loadLogs(true).catch((e) => setStatus(e.message, true)));
   for (const b of document.querySelectorAll('#nav button[data-panel]')) b.addEventListener('click', () => showPanel(b.dataset.panel));
   $('q-refresh').addEventListener('click', loadQueue);
+  $('e-refresh').addEventListener('click', loadSources);
   $('q-auto').addEventListener('change', (ev) => setAutoRefresh(ev.target.checked));
   $('q-prev').addEventListener('click', () => { queueState.offset = Math.max(0, queueState.offset - PAGE); loadQueue(); });
   $('q-next').addEventListener('click', () => { queueState.offset += PAGE; loadQueue(); });

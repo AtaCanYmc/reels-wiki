@@ -20,7 +20,8 @@ Open `http://127.0.0.1:8765/studio` and paste the API token that `serve` prints 
 | :--- | :--- | :--- |
 | System Diagnostics | Available | `/v1/system/*` |
 | Queue Inspector | Available | `/v1/queue/jobs*` |
-| Evidence Inspector, Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
+| Evidence Inspector | Available | `/v1/library/sources/<id>/runs`, `/v1/library/runs/<id>`, `/v1/library/evidence/<id>` |
+| Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
 
 ### System Diagnostics
 
@@ -29,6 +30,10 @@ Shows doctor checks (Python, ffmpeg, cookies, API key presence, vault), the queu
 ### Queue Inspector
 
 Lists jobs by status (pending, processing, processed, skipped, failed, dead letter) with attempts, lease epoch, a fingerprint of the lease token, time left on the lease, heartbeat age, the scheduled retry time and the error class. Clicking a job shows its full state and its event history from `job_events`. With `queue.fencing: false` jobs carry no lease token or heartbeat, and the panel says so. The panel only reads; retry and requeue come in a later step.
+
+### Evidence Inspector
+
+Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows its stages, token counts, duration and cost (when recorded), artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
 
 ## Routes
 
@@ -45,11 +50,14 @@ All routes need the API token and return `api_version: 1`.
 | `GET /v1/queue/jobs?status=&limit=&offset=` | Jobs with lease state, newest change first, plus counts per status; `limit` up to 200 |
 | `GET /v1/queue/jobs/<shortcode>` | One job with its lease state |
 | `GET /v1/queue/jobs/<shortcode>/events?limit=` | The job's newest events (default 200), oldest first |
+| `GET /v1/library/sources/<source_id>/runs` | Processing runs of a source, newest first, with counts of artifacts, evidence, items and rejections |
+| `GET /v1/library/runs/<run_id>` | One run with its stages, usage, artifacts, items, child runs and rejections |
+| `GET /v1/library/evidence/<evidence_id>` | One segment traced to its source, captures, artifacts, run and citing items |
 
 ## Safety
 
 - Diagnostics open both databases read-only, so they never create a database or run a migration.
-- Lease tokens never leave the server. A job shows `lease_token_fp`, the first 8 hex characters of the token's SHA-256, which tells leases apart but cannot be used to write.
+- Lease tokens never leave the server. A job or a run shows `lease_token_fp`, the first 8 hex characters of the token's SHA-256, which tells leases apart but cannot be used to write.
 - Secrets never leave the server: API keys, the Telegram token and chat id, and the HTTP token are reported as set or not set, and every string in a response passes through secret redaction.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
 - The Studio renders all data as text, never as HTML.

@@ -5,10 +5,13 @@ removed; a breaking change means version 2 next to it. Nothing here writes.
 """
 from __future__ import annotations
 
+import json
+import sqlite3
 from contextlib import closing
 from typing import Any
 
-from .items import items_for
+from ..core.utils import lease_token_fingerprint, redact_secrets
+from .items import _deep_link, items_for, rejections_for_run
 from .search import search
 from .store import LibraryStore
 
@@ -76,4 +79,120 @@ def get_item(store: LibraryStore, item_id: str) -> dict[str, Any] | None:
     return None
 
 
-__all__ = ["API_VERSION", "get_item", "get_source", "list_sources", "search_library"]
+# Runs and evidence tracing (Studio S2). The run's lease token is a fencing secret: only its fingerprint is returned.
+_RUN_COLS = ("run_id", "source_id", "capture_id", "parent_run_id", "kind", "status", "pipeline_version", "extraction_mode",
+             "contract_version", "config_sha256", "job_shortcode", "lease_token", "stages_json", "tokens_in", "tokens_out",
+             "cost_micros", "duration_ms", "error", "started_at", "finished_at")
+_EVIDENCE_COLS = ("evidence_id", "source_id", "first_artifact_id", "run_id", "modality", "start_ms", "end_ms", "timing_source",
+                  "frame_pts_ms", "frame_sha256", "text", "language", "confidence", "speaker", "producer", "model", "model_revision",
+                  "parent_ids", "legacy_id")
+
+
+def _run_row(conn: sqlite3.Connection, row: tuple[Any, ...]) -> dict[str, Any]:
+    run = dict(zip(_RUN_COLS, row))
+    run["lease_token_fp"] = lease_token_fingerprint(run.pop("lease_token"))
+    if run["error"]:
+        run["error"] = redact_secrets(str(run["error"]))
+    try:
+        run["stages"] = json.loads(run.pop("stages_json") or "[]")
+    except ValueError:
+        run["stages"] = []
+    rid = run["run_id"]
+    run["artifact_count"] = int(conn.execute("SELECT COUNT(*) FROM artifacts WHERE run_id=?", (rid,)).fetchone()[0])
+    run["evidence_count"] = int(conn.execute("SELECT COUNT(*) FROM evidence WHERE run_id=?", (rid,)).fetchone()[0])
+    run["item_count"] = int(conn.execute("SELECT COUNT(*) FROM knowledge_items WHERE run_id=?", (rid,)).fetchone()[0])
+    run["rejection_count"] = int(conn.execute("SELECT COUNT(*) FROM extraction_rejections WHERE run_id=?", (rid,)).fetchone()[0])
+    return run
+
+
+def list_runs(store: LibraryStore, source_id: str) -> dict[str, Any] | None:
+    """Processing runs of one source, newest first; ``None`` for an unknown source."""
+    if not store.exists():
+        return None
+    with closing(store._connect()) as conn:
+        if conn.execute("SELECT 1 FROM sources WHERE source_id=?", (source_id,)).fetchone() is None:
+            return None
+        rows = conn.execute(
+            f"SELECT {', '.join(_RUN_COLS)} FROM processing_runs WHERE source_id=? ORDER BY started_at DESC, run_id",
+            (source_id,),
+        ).fetchall()
+        runs = [_run_row(conn, r) for r in rows]
+    return _wrap(source_id=source_id, count=len(runs), runs=runs)
+
+
+def get_run(store: LibraryStore, run_id: str) -> dict[str, Any] | None:
+    """One run with what it produced: artifacts, items and validation rejections."""
+    if not store.exists():
+        return None
+    with closing(store._connect()) as conn:
+        row = conn.execute(f"SELECT {', '.join(_RUN_COLS)} FROM processing_runs WHERE run_id=?", (run_id,)).fetchone()
+        if row is None:
+            return None
+        run = _run_row(conn, row)
+        artifacts = [
+            dict(zip(("artifact_id", "schema_version", "storage_path", "is_current", "created_at"), r))
+            for r in conn.execute(
+                "SELECT artifact_id, schema_version, storage_path, is_current, created_at FROM artifacts "
+                "WHERE run_id=? ORDER BY created_at",
+                (run_id,),
+            )
+        ]
+        items = [
+            dict(zip(("item_id", "kind", "title", "review_status", "lifecycle"), r))
+            for r in conn.execute(
+                "SELECT item_id, kind, title, review_status, lifecycle FROM knowledge_items WHERE run_id=? ORDER BY created_at, item_id",
+                (run_id,),
+            )
+        ]
+        children = [r[0] for r in conn.execute("SELECT run_id FROM processing_runs WHERE parent_run_id=? ORDER BY started_at", (run_id,))]
+    for art in artifacts:
+        art["is_current"] = bool(art["is_current"])
+    return _wrap(run=run, artifacts=artifacts, items=items, child_run_ids=children, rejections=rejections_for_run(store, run_id))
+
+
+def get_evidence(store: LibraryStore, evidence_id: str) -> dict[str, Any] | None:
+    """One evidence segment traced to its source, captures, artifacts, run and the items that cite it."""
+    if not store.exists():
+        return None
+    with closing(store._connect()) as conn:
+        row = conn.execute(f"SELECT {', '.join(_EVIDENCE_COLS)} FROM evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
+        if row is None:
+            return None
+        ev = dict(zip(_EVIDENCE_COLS, row))
+        try:
+            ev["parent_ids"] = json.loads(ev["parent_ids"] or "[]")
+        except ValueError:
+            ev["parent_ids"] = []
+        sid = ev["source_id"]
+        src_cols = ("source_id", "platform", "native_id", "canonical_url", "creator", "title", "duration_ms")
+        source = dict(zip(src_cols, conn.execute(f"SELECT {', '.join(src_cols)} FROM sources WHERE source_id=?", (sid,)).fetchone()))
+        cap_cols = ("capture_id", "client", "captured_at", "raw_url", "job_shortcode")
+        captures = [
+            dict(zip(cap_cols, r))
+            for r in conn.execute(f"SELECT {', '.join(cap_cols)} FROM captures WHERE source_id=? ORDER BY captured_at", (sid,))
+        ]
+        artifacts = [
+            {"artifact_id": r[0], "run_id": r[1], "schema_version": r[2], "is_current": bool(r[3]), "segment_order": r[4],
+             "storage_path": r[5]}
+            for r in conn.execute(
+                "SELECT a.artifact_id, a.run_id, a.schema_version, a.is_current, ae.segment_order, a.storage_path "
+                "FROM artifact_evidence ae "
+                "JOIN artifacts a ON a.artifact_id=ae.artifact_id WHERE ae.evidence_id=? ORDER BY a.created_at",
+                (evidence_id,),
+            )
+        ]
+        run_row = conn.execute(f"SELECT {', '.join(_RUN_COLS)} FROM processing_runs WHERE run_id=?", (ev["run_id"],)).fetchone()
+        run = _run_row(conn, run_row) if run_row else None
+        cited_by = [
+            dict(zip(("item_id", "title", "role", "review_status", "lifecycle"), r))
+            for r in conn.execute(
+                "SELECT k.item_id, k.title, ie.role, k.review_status, k.lifecycle FROM item_evidence ie "
+                "JOIN knowledge_items k ON k.item_id=ie.item_id WHERE ie.evidence_id=? ORDER BY k.created_at",
+                (evidence_id,),
+            )
+        ]
+    ev["deep_link"] = _deep_link(source["platform"], source["native_id"], source["canonical_url"], ev["start_ms"])
+    return _wrap(evidence=ev, source=source, captures=captures, artifacts=artifacts, run=run, cited_by=cited_by)
+
+
+__all__ = ["API_VERSION", "get_evidence", "get_item", "get_run", "get_source", "list_runs", "list_sources", "search_library"]
