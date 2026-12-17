@@ -1,0 +1,26 @@
+meta {
+  name: v1 Library search explain
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{baseUrl}}/v1/library/search/explain?q=KIRMIZI%20elbise
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("explains tokens with Turkish folding (D7) and reports vector search as unavailable", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.api_version).to.equal(1);
+    expect(body.tokens).to.eql(["kirmizi", "elbise"]);
+    expect(body.match_and).to.equal('"kirmizi" AND "elbise"');
+    expect(body.vector.available).to.equal(false);
+  });
+}

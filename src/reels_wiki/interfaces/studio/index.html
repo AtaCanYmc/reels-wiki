@@ -28,7 +28,7 @@
     <button data-panel="capture">Capture Playground</button>
     <button data-panel="processing">Processing Lab</button>
     <button data-panel="review">Knowledge Review</button>
-    <button disabled title="Arrives in a later Studio PR">Search Workbench</button>
+    <button data-panel="search">Search Workbench</button>
   </nav>
   <main>
     <p id="status" class="status" role="status"></p>
@@ -134,6 +134,31 @@
         <h3>History</h3>
         <div id="r-history"></div>
       </div>
+    </section>
+    <section id="panel-search" class="panel" hidden>
+      <div class="panel-head"><h2>Search Workbench</h2></div>
+      <p class="muted">Runs the library's lexical FTS5 search and explains how it read the query. Vector search is on hold (LB-5, D5, D6), so its column stays unavailable.</p>
+      <form id="s-form" class="row" autocomplete="off">
+        <input id="s-q" type="search" placeholder="Search knowledge items and evidence" spellcheck="false" required>
+        <label class="inline"><input type="checkbox" id="s-rejected"> Include rejected</label>
+        <button type="submit">Search</button>
+      </form>
+      <p id="s-meta" class="muted"></p>
+      <div id="s-results"></div>
+      <div id="s-explain" class="cards"></div>
+      <h3>Turkish folding probe</h3>
+      <form id="s-probe" class="row" autocomplete="off">
+        <input id="s-probe-a" type="text" value="KIRMIZI" spellcheck="false" aria-label="First text">
+        <input id="s-probe-b" type="text" value="kırmızı" spellcheck="false" aria-label="Second text">
+        <button type="submit">Compare</button>
+        <span id="s-probe-out" class="muted"></span>
+      </form>
+      <h3>Retrieval gate</h3>
+      <div class="row">
+        <button id="s-gate">Run gate</button>
+        <span class="muted">Indexes the frozen corpus in a temporary library (your library is not touched) and compares lexical search with the stored baseline.</span>
+      </div>
+      <div id="s-gate-out"></div>
     </section>
     <section id="panel-evidence" class="panel" hidden>
       <div class="panel-head">

@@ -22,7 +22,7 @@ HOST ?= 127.0.0.1
 PORT ?= 8765
 TOKEN ?=
 BRU ?= bru
-BASELINE ?= benchmarks/retrieval/baseline_v1.json
+BASELINE ?= src/reels_wiki/library/retrieval_eval/baseline_v1.json
 
 GLOBAL_FLAGS := $(if $(CONFIG),--config "$(CONFIG)",) $(if $(VAULT),--vault "$(VAULT)",)
 

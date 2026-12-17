@@ -41,7 +41,7 @@ Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. Th
 | Capture Playground | Available (writes need `http.write_api`) | `POST /v1/captures` |
 | Processing Lab | Available (writes need `http.write_api`) | `POST /v1/tasks`, `GET /v1/tasks*` |
 | Knowledge Review | Available (reviews need `http.write_api`) | `GET /v1/library/items*`, `POST /v1/library/items/<id>/review` |
-| Search Workbench | Planned | |
+| Search Workbench | Available | `/v1/library/search`, `/v1/library/search/explain`, `/v1/library/eval` |
 
 ### System Diagnostics
 
@@ -69,6 +69,12 @@ Lists knowledge items by review status (unreviewed, accepted, edited, rejected) 
 
 Every review sends the item's `revision`, a short hash of the item and its overrides as the page read them. If the item changed in between (another tab, a reprocess), the review is refused with 409 and the page reloads the item. Items exist only with `synthesis.contract: knowledge`.
 
+### Search Workbench
+
+Runs the library's lexical search (FTS5, the same as `reels-sync library search`) and shows, for each hit, why it matched (the evidence segments it rolled up from) and its lexical score, with an option to include rejected items. The explain view shows how the query was read: the normalized text (D7 folds Turkish `ı` and `İ` to `i` and drops diacritics), the tokens, the AND match string and the OR fallback, how many items and evidence segments each token matches, the bm25 field weights and the policy versions. The folding probe compares two strings, by default `KIRMIZI` and `kırmızı`.
+
+"Run gate" runs the frozen retrieval gate (the same code as `make retrieval-gate`, now in `reels_wiki.library.evaluation`) on a temporary index of the bundled corpus and compares the lexical metrics, overall and per language, with the stored baseline. It never reads or writes your library. Vector search is on hold (LB-5, D5, D6), so its column is shown as unavailable rather than wired to the vault-note embeddings, which index different documents.
+
 ### Evidence Inspector
 
 Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows its stages, token counts, duration and cost (when recorded), artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
@@ -91,6 +97,8 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `GET /v1/library/sources/<source_id>/runs` | Processing runs of a source, newest first, with counts of artifacts, evidence, items and rejections |
 | `GET /v1/library/runs/<run_id>` | One run with its stages, usage, artifacts, items, child runs and rejections |
 | `GET /v1/library/evidence/<evidence_id>` | One segment traced to its source, captures, artifacts, run and citing items |
+| `GET /v1/library/search/explain?q=` | Normalized query, tokens, FTS match strings, per-token match counts, bm25 weights and policy versions |
+| `GET /v1/library/eval` | Runs the retrieval gate (lexical) on a temporary index of the bundled corpus; the report, the baseline, any regressions and `passed`. 409 while another run is in progress |
 | `GET /v1/library/items?review_status=&lifecycle=&source_id=&limit=&offset=` | Items with overrides applied, newest change first, plus counts per review status and lifecycle |
 | `GET /v1/library/items/<item_id>/reviews` | The item's review history, newest first, with the state before and after each action |
 | `GET /v1/tasks` | Background tasks, newest first, the running task id and whether `http.write_api` is on |

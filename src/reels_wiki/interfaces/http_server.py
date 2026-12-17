@@ -292,6 +292,21 @@ def make_http_server(
             if route == "/v1/stats":
                 self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
                 return
+            if route == "/v1/library/search/explain":
+                q = (qs.get("q", [""])[0] or "").strip()
+                if not q:
+                    self._send_json(400, {"api_version": library_api.API_VERSION, "error": "Missing query parameter 'q'"})
+                    return
+                self._send_json(200, library_api.explain_search(store, q))
+                return
+            if route == "/v1/library/eval":
+                try:
+                    payload = studio_api.run_retrieval_eval()
+                except studio_api.EvalBusy as exc:
+                    self._send_json(409, {"api_version": library_api.API_VERSION, "error": str(exc)})
+                    return
+                self._send_json(200, {"api_version": library_api.API_VERSION, **payload})
+                return
             if route == "/v1/library/search":
                 q = (qs.get("q", [""])[0] or "").strip()
                 if not q:
@@ -299,7 +314,8 @@ def make_http_server(
                     return
                 ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 10)
                 if ok:
-                    self._send_json(200, library_api.search_library(store, q, limit=limit))
+                    rejected = (qs.get("include_rejected", ["0"])[0] or "0").lower() in ("1", "true", "yes")
+                    self._send_json(200, library_api.search_library(store, q, limit=limit, include_rejected=rejected))
                 return
             if route == "/v1/library/sources":
                 ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 20)

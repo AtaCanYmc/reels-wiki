@@ -463,7 +463,43 @@ def queue_requeue(cfg: Config, shortcode: str, *, expected_epoch: int, reset_att
     return {"result": "requeued", "job": SQLiteQueueStore(cfg.library_root).get_job_view(shortcode)}
 
 
+# ---------------------------------------------------------------------------------------------- retrieval gate (S6)
+_EVAL_LOCK = threading.Lock()
+
+
+class EvalBusy(RuntimeError):
+    """Another retrieval evaluation is running."""
+
+
+def run_retrieval_eval() -> dict[str, Any]:
+    """Run the frozen retrieval gate (lexical) on a temporary index and compare it with the bundled baseline.
+
+    Reads nothing from and writes nothing to the user's library. One run at a time; raises ``EvalBusy`` otherwise.
+    """
+    from ..library import evaluation
+
+    if not _EVAL_LOCK.acquire(blocking=False):
+        raise EvalBusy("a retrieval evaluation is already running")
+    try:
+        report = evaluation.evaluate(methods=("lexical",))
+        baseline = evaluation.load_baseline()
+    finally:
+        _EVAL_LOCK.release()
+    problems = evaluation.regressions(report, baseline)
+    return {
+        "report": report,
+        "baseline": {"file": evaluation.DEFAULT_BASELINE.name, "corpus_fingerprint": baseline.get("corpus_fingerprint"),
+                     "methods": {m: {"overall": v["overall"], "by_lang": v["by_lang"]} for m, v in baseline["methods"].items()}},
+        "regressions": problems,
+        "passed": not problems,
+        "tolerance": evaluation.TOLERANCE,
+        "vector": {"available": False, "reason": "vector search is on hold (LB-5, D5, D6)"},
+    }
+
+
 __all__ = [
+    "EvalBusy",
+    "run_retrieval_eval",
     "CAPTURE_SOURCE",
     "capture",
     "queue_requeue",
