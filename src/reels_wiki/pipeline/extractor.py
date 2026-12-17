@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from ..core.config import Config, ConfigError, ExtractionConfig
+from ..core.egress import safe_get
 from ..core.models import RawReelArtifact
 from ..core.utils import atomic_write_text
 from ..knowledge.evidence import fuse_evidence
@@ -140,9 +141,8 @@ def _fetch_subtitles(info: dict[str, Any]) -> str:
             for fmt in pool[lang]:
                 if fmt.get("ext") in ("vtt", "srt") and fmt.get("url"):
                     try:
-                        resp = httpx.get(fmt["url"], timeout=20, follow_redirects=True)
-                        resp.raise_for_status()
-                        return subtitle_to_text(resp.text)
+                        raw = safe_get(fmt["url"], timeout=20, max_bytes=5 * 1024 * 1024)
+                        return subtitle_to_text(raw.decode("utf-8", errors="replace"))
                     except httpx.HTTPError:
                         continue
     return ""
@@ -259,11 +259,10 @@ def _download_images(image_urls: list[str], outdir: Path) -> list[Path]:
     frames: list[Path] = []
     for i, img_url in enumerate(image_urls):
         try:
-            resp = httpx.get(img_url, timeout=20, follow_redirects=True)
-            resp.raise_for_status()
-            if resp.content:
+            content = safe_get(img_url, timeout=20)
+            if content:
                 out = outdir / f"slide_{i:02d}.jpg"
-                out.write_bytes(resp.content)
+                out.write_bytes(content)
                 frames.append(out)
         except httpx.HTTPError:
             continue

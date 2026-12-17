@@ -31,6 +31,8 @@ Published Python package: **0.1.5** (PyPI). Next Python release: **0.1.6** (rele
 | Crash recovery of stuck `processing` jobs at the next run | Tested | `tests/test_e2e_sqlite_queue.py` | Runs are serialized by a per-vault lock |
 | Worker leases with heartbeat and fencing in the runner | Tested | `tests/test_queue_fencing.py` | Behind `queue.fencing` (off by default for one release); queue schema v2 migrates additively with a backup |
 | Retry with backoff and jitter for transient errors, then dead letter | Tested | `tests/test_queue_fencing.py` | Same `queue.fencing` switch |
+| Egress guard on subtitle and image downloads (no private, loopback or link-local targets) | Tested | `tests/test_egress.py` | Checked on every redirect hop; DNS rebinding not yet covered |
+| Capture without an Obsidian vault (`library_path`) | Tested | `tests/test_library_path.py` | Note commands still need `vault_path` |
 | Artifact Schema V2 and `EvidenceSegment` | Implemented, experimental | `tests/test_e2e_m3_extraction_v2.py` | May change before it is declared stable |
 | Timestamped evidence from subtitles | Implemented for local media only | `tests/test_e2e_m3_extraction_v2.py` | The URL extractor still flattens subtitles (M3) |
 | Extractor and provider registries | Implemented | `tests/test_e2e_m3_extraction_v2.py` | Not yet the runner's execution path (M3) |
