@@ -18,8 +18,10 @@ The clients never import Python code. They depend only on the local HTTP API ser
 
 | Contract | Current version | Used by |
 | :--- | :--- | :--- |
-| Local HTTP API | Unversioned (treated as API v0) | Extension: `GET /health`, `GET /stats`, `GET /search`, `POST /ingest`, `POST /process`. Obsidian plugin: `GET /health`, `GET /stats`, `POST /ingest`, `POST /reprocess`, `POST /digest` |
+| Local HTTP API v0 | Unversioned | Extension: `GET /health`, `GET /stats`, `GET /search`, `POST /ingest`, `POST /process`. Obsidian plugin: `GET /health`, `GET /stats`, `POST /ingest`, `POST /reprocess`, `POST /digest` |
 | Authentication | `Authorization: Bearer <token>` on every endpoint except `/health` | Extension, Obsidian plugin |
+| Local HTTP API v1 (`/v1/...`) | `api_version: 1`; version 1 only gains fields. Write routes off unless `http.write_api: true` and refuse extension and Obsidian origins | Developer Studio, Bruno collection, scripts. Not used by the clients yet |
+| MCP tools | Read-only by default; write tools behind `mcp.write_tools`; no per-call `vault_path` | MCP clients (not versioned with the clients in this repo) |
 | Artifact schema | v1 stable; v2 experimental; v3 opt-in (`artifacts.write_version: 3`) | Python package only; not exposed to clients |
 
 ## Compatibility rules
@@ -36,4 +38,4 @@ The clients never import Python code. They depend only on the local HTTP API ser
 | extension 0.1.5 | reels-wiki 0.1.5 or later |
 | obsidian-plugin 0.1.5 | reels-wiki 0.1.5 or later |
 
-A versioned `/health` response (API and schema versions) with client-side checks is planned; until then, this table is the source of truth.
+The `/v1` routes report `api_version`, but the clients still call the v0 routes and do not check versions. Moving the Obsidian plugin to `/v1` is open (AR-7); until then, this table is the source of truth.

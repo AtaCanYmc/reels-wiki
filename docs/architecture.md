@@ -9,13 +9,13 @@ The package is organized in four layers. Dependencies point one way only, from i
 | Layer | Responsibility | Modules |
 | :--- | :--- | :--- |
 | Capture | Platform URLs, ingestion and the job queue | `ingestion/`, `storage/sqlite_queue.py` |
-| Processing | Metadata, transcription, frame vision, evidence and synthesis | `pipeline/extractor.py`, `pipeline/synthesizer.py`, `extractors/`, `providers/`, `knowledge/`, `prompts/` |
-| Knowledge | Local library database of sources, captures, artifacts and evidence | `library/` (experimental, behind `library.enabled`) |
-| Integration | Markdown and Obsidian notes, CLI, HTTP API, MCP, Telegram, browser extension, Obsidian plugin | `vault/`, `interfaces/`, `extension/`, `obsidian-plugin/` |
+| Processing | Metadata, transcription, frame vision, evidence, synthesis and the evidence-id knowledge contract | `pipeline/extractor.py`, `pipeline/synthesizer.py`, `extractors/`, `providers/`, `knowledge/`, `prompts/` |
+| Knowledge | Library database of sources, captures, runs, artifacts, evidence and knowledge items; review; lexical search; the versioned read API; the retrieval gate | `library/` (`store.py`, `items.py`, `search.py`, `api.py`, `evaluation.py`) |
+| Integration | Markdown and Obsidian notes (through the `NoteExporter` interface), CLI, HTTP API, Developer Studio, MCP, Telegram, browser extension, Obsidian plugin | `integrations/obsidian/`, `vault/`, `interfaces/`, `extension/`, `obsidian-plugin/` |
 
-`core/` is a shared kernel (config, models, Artifact V3 transforms, egress guard) that imports nothing else from the package. `pipeline/runner.py`, `pipeline/lease.py` and `pipeline/library_sync.py` orchestrate the layers and may not import integrations.
+`core/` is a shared kernel (config, models, Artifact V3 transforms, the `NoteExporter` interface, egress guard) that imports nothing else from the package. `pipeline/runner.py`, `pipeline/lease.py` and `pipeline/library_sync.py` orchestrate the layers and may not import integrations: the runner writes notes through a `NoteExporter`, and the Obsidian exporter in `integrations/obsidian/exporter.py` is the built-in one.
 
-`tests/test_architecture_boundaries.py` enforces these rules on every CI run. Three known exceptions remain and the list may only shrink: the runner still imports `vault.context` and `vault.writer` (removed by the Markdown exporter, AR-6), and the synthesizer still reads `vault.context` (removed by the vault-agnostic extraction contract, AR-4). See [ROADMAP.md](../ROADMAP.md), Product direction and architecture.
+`tests/test_architecture_boundaries.py` enforces these rules on every CI run. Its list of known exceptions is empty and may not grow. See [ROADMAP.md](../ROADMAP.md), Product direction and architecture.
 
 ## Data Flow
 
@@ -33,7 +33,8 @@ Engine state lives under `library_path`; notes live under `vault_path`. `library
 | `sources/.reels_index.json` | `library_path` | Shortcode-keyed state index (`pending`, `processing`, `processed`, `skipped`, `failed`, `dead_letter`) |
 | `sources/reels/<code>.json` | `library_path` | Extracted artifact: metadata, caption, transcript, vision notes and evidence segments |
 | `sources/reels/.versions/<code>.v<n>.json` | `library_path` | Copy of a pre-V3 artifact, written on its first Artifact V3 write |
-| `sources/library.sqlite` | `library_path` | Knowledge Library database, only with `library.enabled: true` (experimental) |
+| `sources/library.sqlite` | `library_path` | Knowledge Library database. Written with `library.enabled: true`, and always when no vault is configured |
+| `sources/library.sqlite.bak-v<n>` | `library_path` | Backup written before each library schema migration |
 | `<folder>/<slug>.md` | `vault_path` | Synthesized atomic Markdown note with YAML frontmatter |
 | `_index.md` | `vault_path` | Idempotent vault index updated on each kept note |
 | `_log.md` | `vault_path` | Append-only processing log |
@@ -52,7 +53,10 @@ Engine state lives under `library_path`; notes live under `vault_path`. `library
 - **Egress Guard**: Subtitle and image URLs taken from remote metadata are fetched only when every resolved address is globally routable, checked again on each redirect hop, with response bodies size-capped (`core/egress.py`). DNS rebinding between the check and the connection is not yet covered.
 - **Timed Evidence (opt-in)**: With `extraction.timed_segments: true`, subtitle cue times, Whisper segment times and per-frame vision notes (with ffmpeg decoder timestamps) are kept as timed `EvidenceSegment` entries instead of being flattened. Caption evidence and anything without a known time keep null timestamps; times are never invented.
 - **Multimodal Evidence & Plugin Contracts**: `extract_reel()` honors `extraction.mode` and populates `EvidenceSegment` entries via `reels_wiki.knowledge.fuse_evidence()`. `BaseExtractor` (`reels_wiki.extractors`) and `BaseProvider` (`reels_wiki.providers`) registries exist but are not yet the runner's execution path (M3).
-- **Derived Library**: The Knowledge Library database is rebuilt from artifacts (`reels-sync library import`). A library write failure is logged as a warning and never fails a job.
+- **Library Writes**: With a vault, the library is derived data: it can be rebuilt from artifacts (`reels-sync library import`), and a library write failure is logged as a warning and never fails a job. Without a vault, the library is the only output, so a library write failure fails the job and it is retried.
+- **Evidence-Id Knowledge Contract (opt-in)**: With `synthesis.contract: knowledge`, the model cites numbered evidence lines (E1, E2, ...) and never writes quotes or times. Items whose citations do not resolve are rejected and logged; numbers, times and URLs missing from the cited evidence send an item to review. Item ids are deterministic, and a reprocess never overwrites a reviewed item.
+- **Read-Only by Default**: The MCP server exposes only read tools unless `mcp.write_tools: true`, and the HTTP `/v1` write routes are off unless `http.write_api: true` (and then accept only a loopback or absent `Origin`). See [Developer Studio](studio.md#safety).
+- **Mock Mode**: With `mock.enabled` or `reels-sync studio --mock`, extraction uses fixture artifacts, synthesis uses the `mock` provider, and processing runs under an offline guard that refuses every non-loopback connection, so no paid call can be made.
 
 ## Examples
 

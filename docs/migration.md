@@ -66,6 +66,18 @@ Unchanged rendered notes (identical SHA-256 content hash) are skipped automatica
 
 ---
 
+## Changes on `main` since 0.1.5
+
+These are on `main` and not yet in a published release. Check them before upgrading past 0.1.5.
+
+| Change | What to do |
+| :--- | :--- |
+| MCP server is read-only by default; `vault_path` is no longer a tool parameter | Set `mcp: {write_tools: true}` to get `enqueue_reel`, `import_ig_export`, `process_reels_queue` and `reprocess_reel` back. Run one MCP server per vault if you used `vault_path` to switch vaults |
+| `reels-sync init` sets up a library without a vault by default | Answer yes to the vault question, or pass `--vault`, to keep writing notes. Existing `config.yaml` files are not changed |
+| Library schema migrations 0002 (search index) and 0003 (rejection reasons) | Applied automatically on first use, each after a backup (see below) |
+
+---
+
 ## Recovery & Rollback
 
 | Scenario | Recovery Action |
@@ -74,5 +86,5 @@ Unchanged rendered notes (identical SHA-256 content hash) are skipped automatica
 | Crash during processing (`status: "processing"`) | Without `queue.fencing`, stale `processing` items reset to `pending` at the start of `reels-sync process`. With `queue.fencing: true`, an expired lease is reclaimed by the next worker and a late write from the old worker is refused |
 | Queue schema v2 migration (lease and retry columns) | Runs automatically on upgrade and is additive; the v1 file is first copied to `sources/.reels_queue.sqlite.bak-v1`. To roll back, stop all runs and restore that file |
 | Artifact V3 rollback | Set `artifacts.write_version: 2` (the next write is V2 again) or copy `sources/reels/.versions/<shortcode>.v<n>.json` back |
-| Knowledge Library out of date or lost (`sources/library.sqlite`) | Derived data: run `reels-sync library doctor --repair`, or delete the file and run `reels-sync library import`. Each migration first backs the file up to `sources/library.sqlite.bak-v<n>`, where `n` is the version it upgrades from |
+| Knowledge Library out of date or lost (`sources/library.sqlite`) | `reels-sync library doctor --repair` re-imports artifacts that are missing or stale. If the file is lost, `reels-sync library import` restores sources, artifacts and evidence from `sources/reels/`, but not knowledge items or reviews, which are never written to artifact files; `reels-sync reprocess --all` extracts items again (a new LLM call per source) and earlier reviews are lost. Back the file up if you review items or run without a vault. Each migration first backs the file up to `sources/library.sqlite.bak-v<n>`, where `n` is the version it upgrades from |
 | Downgrading to an earlier patch/minor release | Existing v1 artifacts and queue lines with additive keys remain readable via `extra="ignore"` |

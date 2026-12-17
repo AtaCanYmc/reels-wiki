@@ -13,7 +13,7 @@
 
 Turn saved Instagram Reels, TikToks, and YouTube Shorts into searchable, evidence-backed knowledge you can find again. Local-first and open-source. Notes are plain Markdown in any folder you choose; Obsidian works out of the box but is not required.
 
-Available interfaces: CLI (`reels-sync`), Python SDK (`reels_wiki`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), local HTTP server & dashboard (`reels-sync serve`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
+Available interfaces: CLI (`reels-sync`), Python SDK (`reels_wiki`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), local HTTP server with a versioned `/v1` API (`reels-sync serve`), Developer Studio (`reels-sync studio`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
 
 ## Quick Start (60 Seconds)
 
@@ -253,15 +253,26 @@ See [Search, Curation & Digests](docs/search-and-curation.md) for backlinks, fol
 
 ### 8. Knowledge Library (experimental)
 
-With `library.enabled: true`, each processed source is also recorded in a local SQLite database (`sources/library.sqlite`: sources, captures, artifacts and evidence). It is off by default and does not need a vault. Backfill it from existing artifacts and check it against the queue:
+The Knowledge Library is a local SQLite database (`sources/library.sqlite`) of sources, captures, processing runs, artifacts, timed evidence and knowledge items. It is written when `library.enabled: true`, and always when no vault is configured: with only `library_path` set, `process` writes knowledge items to the library and no Markdown notes. `reels-sync init` sets up this library-only mode by default.
 
 ```bash
-reels-sync library import --dry-run
+reels-sync library import --dry-run      # backfill from stored artifacts (idempotent)
 reels-sync library import
-reels-sync library doctor --repair
+reels-sync library doctor --repair       # compare queue, artifacts and library
+reels-sync library search "kırmızı çorba" # FTS5 over items and evidence; works without a vault
 ```
 
-The library is derived data: a library write failure is logged as a warning and never fails a job. Search and knowledge items are not available yet. See [Configuration](docs/configuration.md#knowledge-library-database-libraryenabled).
+Knowledge items come from the evidence-id contract (`synthesis.contract: knowledge`, the default without a vault, opt-in with one): the model cites numbered evidence lines, items whose citations do not resolve are rejected and logged, and numbers, times or URLs missing from the cited evidence send an item to review. Search is lexical only; Turkish letters and accents match their plain forms. MCP clients read the library with `search_library`, `get_library_source` and `get_library_item`, and HTTP clients with the [`/v1` API](docs/cli-and-mcp.md#http-read-api-v1). See [Configuration](docs/configuration.md#library-path-library_path).
+
+### 9. Developer Studio (for development)
+
+`reels-sync serve` also serves a local Developer Studio at `http://127.0.0.1:8765/studio` for inspecting the queue, leases, evidence, processing runs, knowledge items and search. To try it with no API keys and no network:
+
+```bash
+reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or: make studio-mock
+```
+
+Mock mode uses fixture artifacts and a mock provider in a separate sandbox folder and blocks outbound connections, so it never touches your vault or makes a paid call. Write actions (capture, process, requeue, review) need `http.write_api: true`, which the sandbox turns on. See [Developer Studio](docs/studio.md).
 
 ### Telegram Capture Bot
 
@@ -308,7 +319,7 @@ process_queue(cfg, limit=3)
 
 ![reels-wiki Core Pipeline Architecture](assets/architecture-diagram.svg)
 
-The package has four layers with dependencies pointing one way: **capture** (ingestion and the SQLite queue), **processing** (metadata, transcription, frame vision, evidence and synthesis), **knowledge** (the experimental library database) and **integration** (Markdown and Obsidian notes, CLI, HTTP API, MCP, Telegram, browser extension, Obsidian plugin). Obsidian is one integration, not a requirement. A CI test enforces the boundaries; see the [Architecture Guide](docs/architecture.md#layers).
+The package has four layers with dependencies pointing one way: **capture** (ingestion and the SQLite queue), **processing** (metadata, transcription, frame vision, evidence and synthesis), **knowledge** (the library database, knowledge items, review and search) and **integration** (Markdown and Obsidian notes through a `NoteExporter`, CLI, HTTP API, Developer Studio, MCP, Telegram, browser extension, Obsidian plugin). Obsidian is one integration, not a requirement. A CI test enforces the boundaries; see the [Architecture Guide](docs/architecture.md#layers).
 
 ### Step 1: URL normalization and deduplication
 
@@ -379,6 +390,7 @@ reels-wiki/
 │   ├── search-and-curation.md
 │   ├── shortcuts-and-extension.md
 │   ├── step-by-step.md
+│   ├── studio.md
 │   ├── telegram-bot.md
 │   └── troubleshooting.md
 ├── src/
@@ -386,14 +398,15 @@ reels-wiki/
 │       ├── core/            # shared kernel: config, models, Artifact V3, egress guard
 │       ├── ingestion/       # capture: URL normalization, Instagram export import, queue manager
 │       ├── storage/         # capture: SQLite queue (leases, dead letter, event log)
-│       ├── extractors/      # processing: extractor registry
-│       ├── providers/       # processing: provider registry
-│       ├── knowledge/       # processing: evidence parsing and fusion
+│       ├── extractors/      # processing: extractor registry and mock fixtures
+│       ├── providers/       # processing: provider registry and the mock provider
+│       ├── knowledge/       # processing: evidence fusion, knowledge contract validation and guards
 │       ├── prompts/         # processing: Jinja2 prompt templates
 │       ├── pipeline/        # extractor, synthesizer, runner, leases, library sync
-│       ├── library/         # knowledge: library database and SQL migrations (experimental)
+│       ├── library/         # knowledge: library database, items, search, read API v1, retrieval gate
+│       ├── integrations/    # integration: Obsidian note exporter
 │       ├── vault/           # integration: Markdown notes, digest, search
-│       └── interfaces/      # integration: CLI, HTTP server, MCP server, Telegram bot
+│       └── interfaces/      # integration: CLI, HTTP server, Developer Studio, MCP server, Telegram bot
 ├── extension/
 │   ├── icons/
 │   ├── store-assets/
@@ -453,6 +466,7 @@ Tests run offline via `make test` (`pytest`) without making network or LLM API c
 - [Apple Shortcuts & Browser Extension](docs/shortcuts-and-extension.md)
 - [Example Walkthrough](docs/example-walkthrough.md)
 - [CLI and MCP Reference](docs/cli-and-mcp.md)
+- [Developer Studio](docs/studio.md)
 - [Search, Curation & Digests](docs/search-and-curation.md)
 - [Configuration Reference](docs/configuration.md)
 - [Migration Policy](docs/migration.md)

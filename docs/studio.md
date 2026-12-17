@@ -29,7 +29,7 @@ reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or:
 - The sandbox queue is seeded with the bundled fixture URLs unless `--no-seed` is given; `--process` processes them before the server starts.
 - A sandbox turns on `http.write_api`, so the Capture Playground, the Processing Lab and Requeue work there without touching your config.
 
-Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. The mode tag at the top of the Studio shows `MOCK`, and System Diagnostics lists the mock providers with `paid_calls_possible: false`.
+`--mock` always runs in a sandbox: without `--sandbox` it uses `./reels-wiki-studio-sandbox`, never your config, vault or library. To run mock mode over your own config instead, set [`mock.enabled: true`](configuration.md#mock-mode-mock) and use `reels-sync serve` or `reels-sync studio` without `--mock`. The mode tag at the top of the Studio shows `MOCK`, and System Diagnostics lists the mock providers with `paid_calls_possible: false`.
 
 ## Panels
 
