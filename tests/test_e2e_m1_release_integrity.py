@@ -17,6 +17,8 @@ def test_all_github_actions_are_sha_pinned_and_have_permissions() -> None:
         assert "permissions:" in text, f"{wf.name} is missing explicit permissions"
         for line_no, line in enumerate(text.splitlines(), start=1):
             if "uses:" in line and not line.strip().startswith("#"):
+                if "uses: ./" in line:
+                    continue  # local reusable workflow in this repository
                 assert _SHA_PIN_RE.search(line), f"Unpinned action in {wf.name}:{line_no}: {line.strip()}"
 
 
@@ -32,5 +34,6 @@ def test_release_capability_manifest_and_release_please_paths() -> None:
     assert "On `main`" in cap
 
     cfg = json.loads((REPO_ROOT / "release-please-config.json").read_text(encoding="utf-8"))
-    for ef in cfg["packages"]["."]["extra-files"]:
-        assert (REPO_ROOT / ef["path"]).is_file(), f"Missing extra-file: {ef['path']}"
+    for path, pkg in cfg["packages"].items():
+        for ef in pkg.get("extra-files", []):
+            assert (REPO_ROOT / path / ef["path"]).is_file(), f"Missing extra-file: {path}/{ef['path']}"

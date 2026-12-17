@@ -102,23 +102,8 @@ check-docs: ## Verify internal links across README/ROADMAP/docs, zero em-dashes 
 		assert not missing, f"Missing links: {missing}"; \
 		print(f"Docs check passed ({len(docs)} markdown files, {len(links)} internal links, 0 legacy rename refs).")'
 
-check-release: ## Validate release-please JSON/YAML, extra-files paths, and version parity
-	@$(PYTHON) -c 'import json, pathlib, re; \
-		cfg = json.loads(pathlib.Path("release-please-config.json").read_text()); \
-		manifest = json.loads(pathlib.Path(".release-please-manifest.json").read_text()); \
-		m_ver = manifest["."]; \
-		py_ver = re.search(r"^version\s*=\s*\"([^\"]+)\"", pathlib.Path("pyproject.toml").read_text(), re.M).group(1); \
-		init_ver = re.search(r"__version__\s*=\s*\"([^\"]+)\"", pathlib.Path("src/reels_wiki/__init__.py").read_text()).group(1); \
-		ext_ver = json.loads(pathlib.Path("extension/manifest.json").read_text())["version"]; \
-		obs_ver = json.loads(pathlib.Path("obsidian-plugin/manifest.json").read_text())["version"]; \
-		assert m_ver == py_ver == init_ver == ext_ver == obs_ver, f"Version mismatch: manifest={m_ver}, pyproject={py_ver}, __init__={init_ver}, extension={ext_ver}, obsidian={obs_ver}"; \
-		assert "packages" in cfg and "." in cfg["packages"]; \
-		extra_paths = [ef["path"] for ef in cfg["packages"]["."].get("extra-files", []) if isinstance(ef, dict) and "path" in ef]; \
-		missing_ef = [ep for ep in extra_paths if not pathlib.Path(ep).exists()]; \
-		assert not missing_ef, f"Missing release-please extra-files: {missing_ef}"; \
-		print(f"Release config and version parity OK ({m_ver}, {len(extra_paths)} extra-files verified).")'
-	@$(VENV_PYTHON) -c 'import yaml, pathlib; yaml.safe_load(pathlib.Path(".github/workflows/release-please.yml").read_text()); print("Workflow YAML syntax OK.")' 2>/dev/null || \
-		$(PYTHON) -c 'import yaml, pathlib; yaml.safe_load(pathlib.Path(".github/workflows/release-please.yml").read_text()); print("Workflow YAML syntax OK.")'
+check-release: ## Validate release-please packages, independent versions, and release workflow wiring
+	@$(PYTHON) -m pytest -q tests/test_release_config.py tests/test_e2e_m1_release_integrity.py
 
 check-site: ## Validate site/, extension/, and obsidian-plugin/ JS, JSON, and XML files
 	@if command -v node >/dev/null 2>&1; then \
