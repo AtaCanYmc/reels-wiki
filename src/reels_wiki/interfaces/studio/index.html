@@ -37,6 +37,7 @@
     <span class="nav-group">Settings</span>
     <button data-panel="setup">Setup wizard<small>storage, providers, keys</small></button>
     <button data-panel="ai">AI providers<small>keys, models, fallbacks</small></button>
+    <button data-panel="config">Configuration<small>config.yaml, .env, keys, history</small></button>
   </nav>
   <main>
     <div id="status" class="status" role="status" aria-live="polite"></div>
@@ -213,6 +214,7 @@
     <section id="panel-setup" class="panel" hidden>
       <div class="panel-head">
         <h2>Setup wizard</h2>
+        <button type="button" id="w-config" title="Edit config.yaml and .env directly, with validation, diff and history">Edit files directly</button>
         <button type="button" id="w-exit">Save progress and exit</button>
       </div>
       <ol id="w-steps" class="w-steps" aria-label="Setup progress">
@@ -403,6 +405,56 @@
       <div class="panel-head"><h3>Recent model calls</h3><button type="button" id="ai-calls-refresh">Refresh</button></div>
       <p class="muted small">From the processing log: provider, model, latency, tokens and the error class of every call since the server started. Prompts and keys are never logged.</p>
       <div id="ai-calls"></div>
+    <section id="panel-config" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Configuration</h2>
+        <span class="muted" id="cfg-dirty" aria-live="polite"></span>
+        <button type="button" id="cfg-refresh">Refresh</button>
+        <button type="button" id="cfg-reload">Reload Studio</button>
+      </div>
+      <p class="hint" id="cfg-readonly" hidden></p>
+      <div id="cfg-files" class="cards"></div>
+      <h3>Conflicts and pending changes</h3>
+      <div id="cfg-conflicts"></div>
+      <div id="cfg-tabs" class="tabs" role="tablist" aria-label="Configuration views"></div>
+      <div class="cfg-tab" data-tab="settings">
+        <div class="row"><input id="cfg-filter" type="search" placeholder="Filter settings" aria-label="Filter settings" spellcheck="false"></div>
+        <div id="cfg-settings"></div>
+        <div class="row cfg-sticky"><span class="muted" id="cfg-settings-note"></span><span class="grow"></span>
+          <button type="button" id="cfg-settings-discard">Discard changes</button><button type="button" id="cfg-settings-review" class="primary">Review changes</button></div>
+        <div id="cfg-settings-preview"></div>
+      </div>
+      <div class="cfg-tab" data-tab="config" hidden>
+        <p class="muted">The YAML that <span class="mono">reels-sync</span> loads. Credentials show as <span class="mono">********</span>; leave that text as it is to keep the stored value. Edits are validated as you type and written only after you review the diff.</p>
+        <p class="muted small mono" id="cfg-raw-meta-config"></p>
+        <div class="code-editor">
+          <pre class="code-gutter" id="cfg-gutter-config" aria-hidden="true"></pre>
+          <div class="code-stack">
+            <pre class="code-hl" id="cfg-hl-config" aria-hidden="true"></pre>
+            <textarea id="cfg-ta-config" class="code-ta" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="config.yaml text"></textarea>
+          </div>
+        </div>
+        <div id="cfg-raw-status-config" class="cfg-status" aria-live="polite"></div>
+        <div class="row"><button type="button" id="cfg-raw-review-config" class="primary">Review changes</button><button type="button" id="cfg-raw-discard-config">Discard changes</button></div>
+        <div id="cfg-raw-preview-config"></div>
+      </div>
+      <div class="cfg-tab" data-tab="env" hidden>
+        <p class="muted">Environment variables loaded next to config.yaml. Secret values show as <span class="mono">********</span>; type a new value to replace one, leave the mask to keep it.</p>
+        <p class="muted small mono" id="cfg-raw-meta-env"></p>
+        <div class="code-editor">
+          <pre class="code-gutter" id="cfg-gutter-env" aria-hidden="true"></pre>
+          <div class="code-stack">
+            <pre class="code-hl" id="cfg-hl-env" aria-hidden="true"></pre>
+            <textarea id="cfg-ta-env" class="code-ta" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label=".env text"></textarea>
+          </div>
+        </div>
+        <div id="cfg-raw-status-env" class="cfg-status" aria-live="polite"></div>
+        <div class="row"><button type="button" id="cfg-raw-review-env" class="primary">Review changes</button><button type="button" id="cfg-raw-discard-env">Discard changes</button></div>
+        <div id="cfg-raw-preview-env"></div>
+      </div>
+      <div class="cfg-tab" data-tab="keys" hidden><div id="cfg-keys"></div></div>
+      <div class="cfg-tab" data-tab="environment" hidden><div id="cfg-environment"></div></div>
+      <div class="cfg-tab" data-tab="history" hidden><div id="cfg-history"></div></div>
     </section>
     <section id="panel-diagnostics" class="panel">
       <div class="panel-head">

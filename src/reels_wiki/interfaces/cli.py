@@ -603,7 +603,7 @@ def _run_studio(args: argparse.Namespace) -> int:
             return 0
         force_setup = False
         sandbox_root = Path(request["sandbox"]) if request.get("sandbox") else None
-        print("Setup saved; restarting the Studio.", flush=True)
+        print("Configuration saved; restarting the Studio.", flush=True)
 
 
 def _run_mock_studio(args: argparse.Namespace) -> int:

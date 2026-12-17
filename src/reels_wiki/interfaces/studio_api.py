@@ -29,6 +29,7 @@ STUDIO_ASSETS: dict[str, str] = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "ai.js": "text/javascript; charset=utf-8",
+    "config.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
 }
 STUDIO_CSP = (

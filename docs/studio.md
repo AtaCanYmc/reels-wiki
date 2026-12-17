@@ -45,6 +45,35 @@ The wizard has six steps, with Back and Continue, inline errors on the field the
 
 `reels-sync init` still works as before in the terminal.
 
+The wizard's **Edit files directly** button opens the [configuration manager](#configuration-manager), which also works in `--setup` mode.
+
+## Configuration manager
+
+**Settings: Configuration** edits the `config.yaml` that `reels-sync` loads and the `.env` beside it (the same pair the setup wizard and `reels-sync init` write). Nothing else on disk can be read or written from it.
+
+| Tab | What it does |
+| :--- | :--- |
+| Settings | A form for every setting of the `Config` model, grouped (storage, AI providers and models, extraction, queue, library, HTTP, MCP, mock). Each field shows its type, range, default, whether `config.yaml` sets it, the value the running server uses and the environment variable that overrides it. **Use default** removes the line. Settings added to the model later appear here automatically; maps such as `pricing` or `synthesis.folder_prompts` are edited in the raw tab |
+| config.yaml | Raw editor with syntax highlighting, line numbers and validation as you type. Errors name the line, the setting and a fix (unknown key, wrong value, YAML syntax) |
+| .env | Raw editor for the environment file, with the same checks (malformed lines, duplicates, placeholders, chat id format) |
+| API keys | Set, replace, remove and test credentials. Any `..._API_KEY`, `..._TOKEN` or `..._SECRET` name can be added for another provider |
+| Environment | Every variable reels-wiki reads, where its value comes from (environment, working-directory `.env`, this `.env`) and whether it is set |
+| History | Every earlier version with its reason and hash, a diff against the current file, and **Restore** |
+
+The header lists **conflicts**: another `config.yaml` that is loaded before this one, `REELS_WIKI_VAULT` / `REELS_WIKI_LIBRARY` replacing a YAML path, a key in both `config.yaml` and the environment, a `.env` value that the process environment hides, the same key in two `.env` files, and settings the running server has not applied yet.
+
+**Saving.** Every save shows the changed settings, a before/after diff and the validation result, and needs a confirmation checkbox. An invalid edit is never written. The visual editor changes lines in place, so comments and order stay; a file too unusual to edit line by line is rewritten cleanly, and the review says comments will be dropped. A tab with unsaved edits is marked, and leaving the page asks first.
+
+**Applying.** `reels-sync studio` restarts itself in place on the saved files (**Reload Studio**, same port and token). Other servers say a restart is needed, and so do changes to `REELS_WIKI_HTTP_TOKEN` or a variable the shell also sets (`load_dotenv` never overrides the environment). Running `serve`, `telegram` or `mcp` processes need a restart too.
+
+**Safety.**
+
+- Only two files, chosen by the server: requests name `config` or `env`, never a path. Version ids are checked against a fixed pattern, and symbolic links, files over 256 KB and anything outside the config folder are refused.
+- Credentials never reach the page, the API or the logs. Values of secret-named keys (`*_api_key`, `*_token`, `*_secret`, `*password`, `TELEGRAM_ALLOWED_CHAT_ID`) arrive as `********`; leave the mask to keep the stored value. A secret written in a form that cannot be masked (a YAML block scalar or anchor) hides the raw text entirely. Diffs, validation messages and errors are masked too.
+- An existing file is replaced only with confirmation and the hash the editor read (409 `confirm_required` or `changed` otherwise). Each write keeps a copy first in `.reels-wiki-config-history/` beside `config.yaml` (folder 0700, files 0600, last 50 per file); setup wizard backups (`config.yaml.bak-*`) are listed in History as well. A restore backs up the current file first.
+- Writes are atomic. `.env` is always 0600; `config.yaml` keeps its mode without group or other write access. The file cards flag permissions that are too open.
+- `http.config_editor` decides who may use it: `local` (default) answers only to clients on this computer, `remote` allows any client with the token (the server must then be bound beyond loopback, which already needs `REELS_WIKI_HTTP_TOKEN`), `off` hides it. The routes always need the token (a server started without authentication refuses them) and refuse any Origin but this page's own, for reads too. Saving also needs `http.write_api: true` or `reels-sync studio --setup`, and is refused in a mock sandbox.
+
 ## Mock mode and sandbox
 
 ```bash
@@ -74,6 +103,7 @@ reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or:
 | Knowledge Review | Available (reviews need `http.write_api`) | `GET /v1/library/items*`, `POST /v1/library/items/<id>/review` |
 | Search Workbench | Available | `/v1/library/search`, `/v1/library/search/explain`, `/v1/library/eval` |
 | AI providers | Available (saving needs `http.write_api`) | `/v1/ai/*` |
+| Configuration | Available (saving needs `http.write_api` or `--setup`) | `/v1/config/*` |
 
 Every panel opens with a one-line description and a **How this works, CLI and API** panel. It explains the terms the page uses and lists the matching `reels-sync` commands and API routes, each with a copy button. The `curl` examples read the token from `$REELS_WIKI_HTTP_TOKEN` and never contain it.
 
@@ -149,6 +179,16 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `GET /studio` | The Studio page (no token needed; it holds no data) |
 | `GET /v1/setup/state` | Setup status from disk (`fresh`, `complete`, `incomplete` with `missing`, or `invalid` with the redacted error), config and `.env` paths, the config hash, a prefill draft (no secrets), which keys are set, and whether this server can save (`setup_mode`, `can_save`) |
 | `GET /v1/setup/diagnostics` | Required and optional system checks with fixes |
+| `GET /v1/config/state`, `/conflicts` | Managed files (path, size, hash, permissions) and conflicts between `config.yaml`, `.env`, the environment and the running server |
+| `GET /v1/config/file?file=config\|env` | Masked text, hash and validation of one file |
+| `GET /v1/config/schema` | Fields for the visual editor with file, default and running values (no secrets) |
+| `GET /v1/config/environment` | Variables, their source and whether each is set (values only for non-secrets) |
+| `GET /v1/config/history?file=`, `/v1/config/history/diff?version=` | Stored versions and a masked diff to one |
+| `POST /v1/config/preview {file, text\|changes}` | Validation, changed settings and masked diff; writes nothing |
+| `POST /v1/config/save {file, text\|changes, expected_sha256, confirm}` | Write. Backs up, then saves; 400 when invalid, 409 `confirm_required` / `changed` |
+| `POST /v1/config/secrets {key, value\|null, expected_sha256, confirm}` | Write. Sets or removes one credential in `.env` |
+| `POST /v1/config/rollback {version, expected_sha256, confirm}` | Write. Restores a version after backing up the current file |
+| `POST /v1/config/reload` | Restart a `reels-sync studio` server on the saved files (409 `restart_required` elsewhere) |
 | `POST /v1/setup/validate {draft}` | Field errors, warnings, key requirements, the `config.yaml` preview and checks for the draft; writes nothing |
 | `POST /v1/setup/providers/test {provider, api_key?, ollama_base_url?, custom?}` | Lists the provider's models with the given or stored key; returns only `ok`, a model count and a detail. 409 in a mock sandbox |
 | `POST /v1/setup/apply {draft, overwrite, expected_config_sha256}` | Write. Saves the setup; 409 `exists` or `changed` for an existing config, 409 while another save runs, 403 unless in setup mode or `http.write_api`. A `studio` server restarts on the result |
