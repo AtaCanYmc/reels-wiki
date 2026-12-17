@@ -13,7 +13,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    if: github.event.pull_request.user.login == github.repository_owner && !github.event.pull_request.draft
+    # Release PRs are never auto-merged: publishing to PyPI stays a deliberate human merge.
+    if: github.event.pull_request.user.login == github.repository_owner && !github.event.pull_request.draft && !startsWith(github.event.pull_request.head.ref, 'release-please--')
     steps:
       - name: Approve and Enable Auto-Merge for Owner PR
         env:
