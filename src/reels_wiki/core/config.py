@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
@@ -99,6 +100,11 @@ class HttpConfig(BaseModel):
     # Studio S4: the /v1 write routes (capture, background tasks, requeue) are off unless this is true. They also
     # need the API token and refuse any non-loopback Origin, so a browser extension cannot call them.
     write_api: bool = False
+    # Studio configuration manager (/v1/config/*). local: loopback clients with the API token only. remote: any
+    # client with the token (the server must be bound beyond loopback, which already requires REELS_WIKI_HTTP_TOKEN).
+    # off: the routes answer 404. Saving also needs write_api (or the setup wizard's --setup mode).
+    config_editor: Literal["local", "remote", "off"] = Field(
+        "local", description="Who may use the Studio configuration manager: local, remote (with the token) or off.")
 
 
 class McpConfig(BaseModel):
@@ -301,6 +307,41 @@ def validate_config_mapping(data: dict) -> Config:
     return cfg
 
 
+# Environment variables that replace a YAML setting (``ENV_OVERRIDES``) or fill a secret that YAML may omit.
+ENV_OVERRIDES: dict[str, str] = {"vault_path": "REELS_WIKI_VAULT", "library_path": "REELS_WIKI_LIBRARY"}
+ENV_SECRETS: dict[str, str] = {
+    "groq_api_key": "GROQ_API_KEY",
+    "gemini_api_key": "GEMINI_API_KEY",
+    "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
+}
+
+
+def apply_env_overrides(data: dict, *, vault_override: Path | str | None = None,
+                        environ: Mapping[str, str] | None = None) -> dict:
+    """Merge environment values into a parsed YAML mapping the way ``load_config`` does. ``environ`` defaults to
+    ``os.environ``; the Studio configuration manager passes a candidate environment to preview an edit."""
+    env = os.environ if environ is None else environ
+    data = dict(data)
+    vault = vault_override or env.get("REELS_WIKI_VAULT") or data.get("vault_path")
+    library = env.get("REELS_WIKI_LIBRARY") or data.get("library_path")
+    if library:
+        data["library_path"] = str(library)
+    if vault:
+        data["vault_path"] = str(vault)
+    else:
+        data.pop("vault_path", None)
+    for key, var in ENV_SECRETS.items():
+        if env.get(var) and not is_placeholder_secret(env[var]):
+            data[key] = env[var]
+    chat = (env.get("TELEGRAM_ALLOWED_CHAT_ID") or "").strip()
+    if chat:
+        try:
+            data["telegram_allowed_chat_id"] = int(chat)
+        except ValueError as exc:
+            raise ConfigError("TELEGRAM_ALLOWED_CHAT_ID must be an integer") from exc
+    return data
+
+
 def load_config(
     path: Path | str | None = None,
     *,
@@ -329,30 +370,7 @@ def load_config(
                 raise ConfigError(f"{cand} must contain a YAML mapping at the top level")
             break
 
-    vault = vault_override or os.environ.get("REELS_WIKI_VAULT") or data.get("vault_path")
-    library = os.environ.get("REELS_WIKI_LIBRARY") or data.get("library_path")
-    if library:
-        data["library_path"] = str(library)
-    if vault:
-        data["vault_path"] = str(vault)
-    else:
-        data.pop("vault_path", None)
-
-    for key, env in (
-        ("groq_api_key", "GROQ_API_KEY"),
-        ("gemini_api_key", "GEMINI_API_KEY"),
-        ("telegram_bot_token", "TELEGRAM_BOT_TOKEN"),
-    ):
-        if os.environ.get(env) and not is_placeholder_secret(os.environ[env]):
-            data[key] = os.environ[env]
-    chat = os.environ.get("TELEGRAM_ALLOWED_CHAT_ID", "").strip()
-    if chat:
-        try:
-            data["telegram_allowed_chat_id"] = int(chat)
-        except ValueError as exc:
-            raise ConfigError("TELEGRAM_ALLOWED_CHAT_ID must be an integer") from exc
-
-    cfg = validate_config_mapping(data)
+    cfg = validate_config_mapping(apply_env_overrides(data, vault_override=vault_override))
     if require_vault and cfg.has_vault and not cfg.vault_path.is_dir():
         raise ConfigError(f"Vault directory does not exist: {cfg.vault_path}")
     if require_vault and cfg.library_path is not None and not cfg.library_path.is_dir():

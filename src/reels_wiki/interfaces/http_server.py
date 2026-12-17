@@ -24,12 +24,13 @@ from ..pipeline.runner import process_queue, reprocess
 from ..storage.sqlite_queue import RequeueRefused
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
-from . import setup_service, studio_api
+from . import config_manager, setup_service, studio_api
 from .setup_service import SetupPaths
 from .task_runner import TaskBusy, TaskRunner
 
 logger = logging.getLogger("reels_wiki.http")
 _MAX_BODY_BYTES = 16 * 1024
+_MAX_CONFIG_BODY_BYTES = 2 * config_manager.MAX_FILE_BYTES + 16 * 1024
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _ALLOWED_EXTENSION_ORIGIN_RE = re.compile(r"(?:chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
 _ALLOWED_STATIC_ORIGINS = {"app://obsidian.md"}
@@ -194,7 +195,7 @@ def make_http_server(
             candidate = auth[7:].strip() if auth.startswith("Bearer ") else self.headers.get("X-API-Key", "").strip()
             return bool(candidate) and hmac.compare_digest(candidate, resolved_token)
 
-        def _read_json_body(self, *, allow_empty: bool = False) -> dict[str, Any] | None:
+        def _read_json_body(self, *, allow_empty: bool = False, max_bytes: int = _MAX_BODY_BYTES) -> dict[str, Any] | None:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -202,7 +203,7 @@ def make_http_server(
                 return None
             if length == 0 and allow_empty:
                 return {}
-            if length <= 0 or length > _MAX_BODY_BYTES:
+            if length <= 0 or length > max_bytes:
                 self._send_json(400, {"error": "Invalid or oversized request body"})
                 return None
             try:
@@ -268,6 +269,9 @@ def make_http_server(
                     return
                 if route.startswith("/v1/setup/"):
                     self._handle_setup_get(route)
+                    return
+                if route.startswith("/v1/config/"):
+                    self._handle_config(route, qs, None)
                     return
                 if setup_mode:
                     self._setup_required()
@@ -584,6 +588,104 @@ def make_http_server(
                 server.reload_request = reload  # type: ignore[attr-defined]
                 threading.Thread(target=server.shutdown, daemon=True).start()
 
+        # ------------------------------------------------------------------ configuration manager
+        def _config_gate(self) -> bool:
+            """Token always; a loopback client unless http.config_editor is remote; no foreign Origin, even to read."""
+            version = {"api_version": library_api.API_VERSION}
+            mode = resolved_cfg.http.config_editor
+            if mode == "off" and not setup_mode:
+                self._send_json(404, {"error": "Not found"})
+                return False
+            if not resolved_token:
+                self._send_json(403, {**version, "error": "the configuration manager needs an API token",
+                                      "hint": "start the server without disabling authentication"})
+                return False
+            if not self._authorized():
+                self._send_json(401, {"error": "Unauthorized"})
+                return False
+            client = str(self.client_address[0] if self.client_address else "")
+            if client.startswith("::ffff:"):
+                client = client[len("::ffff:"):]
+            if mode != "remote" and not (client.startswith("127.") or client == "::1"):
+                self._send_json(403, {**version, "error": "the configuration manager answers only on this computer",
+                                      "hint": "set http.config_editor: remote to allow token-authenticated remote clients"})
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().rstrip("/") not in self._local_origins():
+                self._send_json(403, {**version, "error": "configuration routes accept only this server's own origin"})
+                return False
+            return True
+
+        def _config_info(self) -> dict[str, Any]:
+            info = self._setup_info()
+            return {**info, "config_editor": resolved_cfg.http.config_editor}
+
+        def _handle_config(self, route: str, qs: dict[str, list[str]], method: str | None) -> None:
+            if not self._config_gate():
+                return
+            info = self._config_info()
+            version = {"api_version": library_api.API_VERSION}
+            runtime = None if setup_mode else resolved_cfg
+            reloadable = bool(info["reloadable"])
+            def q(name: str) -> str | None:
+                return (qs.get(name) or [""])[0] or None
+            try:
+                if method is None:
+                    getters: dict[str, Any] = {
+                        "/v1/config/state": lambda: config_manager.state(paths, runtime),
+                        "/v1/config/file": lambda: config_manager.read_file(paths, q("file")),
+                        "/v1/config/schema": lambda: config_manager.schema_view(paths, runtime),
+                        "/v1/config/environment": lambda: config_manager.environment(paths),
+                        "/v1/config/conflicts": lambda: config_manager.conflicts(paths, runtime),
+                        "/v1/config/history": lambda: config_manager.history(paths, q("file")),
+                        "/v1/config/history/diff": lambda: config_manager.version_diff(paths, q("version")),
+                    }
+                    getter = getters.get(route)
+                    if getter is None:
+                        self._send_json(404, {"error": "Not found"})
+                        return
+                    self._send_json(200, {**info, **studio_api.redact_tree(getter())})
+                    return
+                if route not in ("/v1/config/preview", "/v1/config/save", "/v1/config/secrets", "/v1/config/rollback",
+                                 "/v1/config/reload"):
+                    self._send_json(404, {"error": "Not found"})
+                    return
+                data = self._read_json_body(allow_empty=route == "/v1/config/reload", max_bytes=_MAX_CONFIG_BODY_BYTES)
+                if data is None:
+                    return
+                if route == "/v1/config/preview":
+                    self._send_json(200, {**info, **studio_api.redact_tree(config_manager.preview(paths, data, reloadable=reloadable))})
+                    return
+                if info["mock"] or not info["can_save"]:
+                    self._send_json(403, {**version, "error": "saving the configuration is disabled",
+                                          "hint": "the Studio is running a mock sandbox; start reels-sync studio --setup to change the "
+                                                  "real configuration" if info["mock"] else
+                                                  "set http.write_api: true, or start reels-sync studio --setup"})
+                    return
+                if route == "/v1/config/reload":
+                    self._config_reload(info)
+                    return
+                action = {"/v1/config/save": config_manager.save, "/v1/config/secrets": config_manager.set_secret,
+                          "/v1/config/rollback": config_manager.rollback}[route]
+                result = action(paths, data, reloadable=reloadable)
+                self._send_json(200, {**info, **studio_api.redact_tree(result)})
+            except config_manager.ConfigManagerError as exc:
+                self._send_json(exc.status, {**version, "error": redact_secrets(str(exc)), "reason": exc.reason,
+                                             **studio_api.redact_tree(exc.extra)})
+            except setup_service.SetupBusy as exc:
+                self._send_json(409, {**version, "error": str(exc), "reason": "busy"})
+
+        def _config_reload(self, info: dict[str, Any]) -> None:
+            server = self.server
+            if not getattr(server, "reloadable", False):
+                self._send_json(409, {"api_version": library_api.API_VERSION, "error": "this server cannot reload itself",
+                                      "reason": "restart_required", "restart_required": True,
+                                      "hint": "stop the server (Ctrl+C) and start it again to apply the configuration"})
+                return
+            self._send_json(200, {**info, "reloading": True, "restart_required": False})
+            server.reload_request = {"config": True}  # type: ignore[attr-defined]
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
         def _handle_v1_write(self, route: str) -> None:
             """Studio S4 write routes. Every one needs the token, http.write_api and no foreign Origin."""
             version = {"api_version": library_api.API_VERSION}
@@ -706,6 +808,9 @@ def make_http_server(
             post_route = urlsplit(self.path).path
             if post_route.startswith("/v1/setup/"):
                 self._handle_setup_post(post_route)
+                return
+            if post_route.startswith("/v1/config/"):
+                self._handle_config(post_route, {}, "POST")
                 return
             if setup_mode:
                 self._setup_required()

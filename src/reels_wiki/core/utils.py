@@ -63,6 +63,31 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)(\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s,;\"']+)"),
 )
 _SECRET_ENV_VARS = ("GROQ_API_KEY", "GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "REELS_WIKI_HTTP_TOKEN")
+# A setting or environment variable whose name ends like this holds a credential: OPENROUTER_API_KEY, groq_api_key,
+# TELEGRAM_BOT_TOKEN, DB_PASSWORD. ``api_key_env`` (which names a variable) and ``max_tokens`` do not match.
+_SECRET_NAME_RE = re.compile(
+    r"(?:^|_)(?:api_?key|key|token|secret|client_secret|password|passwd|private_key|access_key|credentials?)$", re.IGNORECASE)
+# Not secrets by name, but private enough that the Studio masks them like one.
+SENSITIVE_NAMES = frozenset({"TELEGRAM_ALLOWED_CHAT_ID", "telegram_allowed_chat_id"})
+# Values of discovered (not listed) secret variables shorter than this are not redacted, so a stand-in such as
+# OLLAMA_API_KEY=ollama does not erase the word "ollama" from every log line.
+_MIN_DISCOVERED_SECRET_LEN = 12
+
+
+def is_secret_name(name: str) -> bool:
+    """True when a config key or environment variable name says it holds a credential."""
+    return bool(name) and (name in SENSITIVE_NAMES or bool(_SECRET_NAME_RE.search(name.strip())))
+
+
+def _discovered_env_secrets() -> list[str]:
+    out = []
+    for var, val in os.environ.items():
+        if var in _SECRET_ENV_VARS or not _SECRET_NAME_RE.search(var):
+            continue
+        val = val.strip()
+        if len(val) >= _MIN_DISCOVERED_SECRET_LEN:
+            out.append(val)
+    return out
 
 
 def redact_secrets(text: str, extra_secrets: list[str] | None = None) -> str:
@@ -79,10 +104,12 @@ def redact_secrets(text: str, extra_secrets: list[str] | None = None) -> str:
         val = os.getenv(var, "").strip()
         if len(val) >= 6:
             literals.append(val)
+    literals += _discovered_env_secrets()
     for secret in extra_secrets or []:
         if secret and len(secret) >= 6:
             literals.append(secret)
-    for lit in literals:
+    # Longest first, so a secret that contains another is replaced whole.
+    for lit in sorted(set(literals), key=len, reverse=True):
         out = out.replace(lit, "[REDACTED]")
     return out
 
