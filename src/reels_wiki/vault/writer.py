@@ -259,14 +259,18 @@ def write_synthesis(
     template_path: Path | None = None,
     enable_backlinks: bool = False,
     now: datetime | None = None,
+    lease_token: str | None = None,
 ) -> dict:
-    """Apply a synthesis: skip (status only) or write note + log + index + status. Idempotent."""
+    """Apply a synthesis: skip (status only) or write note + log + index + status. Idempotent.
+
+    ``lease_token`` fences the status writes: if the job's lease moved on, ``LeaseLost`` is raised.
+    """
     now = now or datetime.now()
     sc = artifact.shortcode
 
     if not syn.should_keep:
         reason = (syn.skip_reason or "Not worth keeping").strip()
-        queue.update_status(sc, "skipped", skip_reason=reason)
+        queue.update_status(sc, "skipped", skip_reason=reason, lease_token=lease_token)
         return {"status": "skipped", "shortcode": sc, "skip_reason": reason, "note_path": None}
 
     path = _choose_path(ctx, syn, artifact, overwrite_path)
@@ -306,7 +310,7 @@ def write_synthesis(
 
     if updating and hashlib.sha256(path.read_bytes()).hexdigest() == new_hash:
         backlinks = _apply_backlinks(ctx, path, syn.title.strip(), existing_links, enable_backlinks)
-        queue.update_status(sc, "processed", note_path=rel)
+        queue.update_status(sc, "processed", note_path=rel, lease_token=lease_token)
         return {
             "status": "processed",
             "shortcode": sc,
@@ -324,7 +328,7 @@ def write_synthesis(
     append_log(ctx.root, slug=path.stem, title=syn.title.strip(), artifact=artifact, action=action, now=now)
     index_updated = update_index(ctx.root, folder, path.stem, syn.title.strip(), syn.core_insight)
     backlinks = _apply_backlinks(ctx, path, syn.title.strip(), existing_links, enable_backlinks)
-    queue.update_status(sc, "processed", note_path=rel)
+    queue.update_status(sc, "processed", note_path=rel, lease_token=lease_token)
     return {
         "status": "processed",
         "shortcode": sc,

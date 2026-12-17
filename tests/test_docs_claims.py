@@ -36,7 +36,7 @@ def test_public_docs_do_not_overclaim(doc: Path) -> None:
 
 
 def test_lease_recovery_is_only_claimed_once_the_runner_uses_leases() -> None:
-    runner_uses_leases = "acquire_lease" in RUNNER.read_text(encoding="utf-8")
+    runner_uses_leases = "queue.claim(" in RUNNER.read_text(encoding="utf-8")
     claim = re.compile(r"recovered via lease expiration", re.I)
     for doc in PUBLIC_DOCS:
         if claim.search(doc.read_text(encoding="utf-8")):

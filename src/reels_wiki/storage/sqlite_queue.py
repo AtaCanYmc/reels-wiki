@@ -1,11 +1,13 @@
 """Transactional SQLite Queue Engine V2 with WAL, worker leases, dead-letter queue, and event history."""
 from __future__ import annotations
 
+import random
+import secrets
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ..core.models import QueueItem, QueueStatus, utcnow_iso
 from ..core.utils import atomic_write_text
@@ -14,6 +16,28 @@ QUEUE_DB_REL = "sources/.reels_queue.sqlite"
 DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_LEASE_TTL_SECONDS = 300
 SCHEMA_VERSION = 1
+# Version 2 is additive: older code selects columns by name, so it keeps working on a v2 file.
+SCHEMA_VERSION_FENCING = 2
+LATEST_SCHEMA_VERSION = SCHEMA_VERSION_FENCING
+_V2_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("lease_token", "TEXT"),
+    ("lease_epoch", "INTEGER NOT NULL DEFAULT 0"),
+    ("heartbeat_at", "TEXT"),
+    ("next_attempt_at", "TEXT"),
+    ("last_error_class", "TEXT CHECK (last_error_class IN ('retryable','permanent'))"),
+)
+RETRY_BASE_SECONDS = 30
+RETRY_MAX_SECONDS = 3600
+
+
+class LeaseLost(RuntimeError):
+    """A write was refused because the caller's fencing token no longer owns the job."""
+
+
+def retry_delay_seconds(attempts: int, *, rng: random.Random | None = None) -> int:
+    """Backoff for retryable errors: min(1 h, 30 s * 2^(attempts-1)) * uniform(0.5, 1.5)."""
+    base = min(RETRY_MAX_SECONDS, RETRY_BASE_SECONDS * (2 ** max(attempts - 1, 0)))
+    return max(1, int(base * (rng or random).uniform(0.5, 1.5)))
 
 
 def _future_iso(seconds: int, now_iso: str | None = None) -> str:
@@ -61,8 +85,44 @@ class SQLiteQueueStore:
             "version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
         )
         applied = {row[0] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()}
-        if SCHEMA_VERSION in applied:
-            return
+        if SCHEMA_VERSION not in applied:
+            self._apply_v1(conn)
+        if SCHEMA_VERSION_FENCING not in applied:
+            self._apply_v2(conn, had_v1=SCHEMA_VERSION in applied)
+
+    def backup_path(self, version: int) -> Path:
+        return self.db_path.with_name(f"{self.db_path.name}.bak-v{version}")
+
+    def _apply_v2(self, conn: sqlite3.Connection, *, had_v1: bool) -> None:
+        """Additive migration: fencing token, heartbeat, retry scheduling. Backs up a v1 file first."""
+        if had_v1:
+            backup = self.backup_path(SCHEMA_VERSION)
+            if not backup.exists():
+                with closing(sqlite3.connect(backup)) as dst:
+                    conn.backup(dst)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            existing = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            for name, ddl in _V2_COLUMNS:
+                if name not in existing:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {ddl}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_next_attempt ON jobs(status, next_attempt_at)")
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (SCHEMA_VERSION_FENCING, utcnow_iso()),
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+    def schema_versions(self) -> list[int]:
+        if not self.exists():
+            return []
+        with closing(self._connect()) as conn:
+            return [int(r[0]) for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
+
+    def _apply_v1(self, conn: sqlite3.Connection) -> None:
         conn.execute("BEGIN IMMEDIATE")
         try:
             conn.execute(
@@ -211,7 +271,8 @@ class SQLiteQueueStore:
                     "ON CONFLICT(shortcode) DO UPDATE SET url=excluded.url, source=excluded.source, "
                     "status=excluded.status, updated_at=excluded.updated_at, note_path=excluded.note_path, "
                     "skip_reason=excluded.skip_reason, error=excluded.error, attempts=excluded.attempts, "
-                    "lease_owner=NULL, lease_expires_at=NULL",
+                    "lease_owner=NULL, lease_expires_at=NULL, lease_token=NULL, heartbeat_at=NULL, "
+                    "next_attempt_at=NULL",
                     (
                         stored.shortcode,
                         stored.url,
@@ -246,24 +307,43 @@ class SQLiteQueueStore:
         dead_letter_on_exhaustion: bool = False,
         worker_id: str | None = None,
         lease_ttl_seconds: int | None = None,
+        lease_token: str | None = None,
+        error_class: Literal["retryable", "permanent"] | None = None,
     ) -> QueueItem:
-        """Atomically transition job status with optional lease and dead-letter enforcement."""
+        """Atomically transition job status with optional lease and dead-letter enforcement.
+
+        With ``lease_token`` the write is fenced: it only applies while the job is ``processing`` under
+        that token, otherwise :class:`LeaseLost` is raised and nothing changes. A ``failed`` transition
+        with ``error_class="retryable"`` is rescheduled as ``pending`` with a jittered ``next_attempt_at``
+        until ``max_attempts`` is reached, then dead-lettered.
+        """
         with closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 row = conn.execute(
                     "SELECT shortcode, url, source, status, enqueued_at, updated_at, "
-                    "note_path, skip_reason, error, attempts, max_attempts FROM jobs WHERE shortcode = ?",
+                    "note_path, skip_reason, error, attempts, max_attempts, lease_token FROM jobs WHERE shortcode = ?",
                     (shortcode,),
                 ).fetchone()
                 if row is None:
                     raise KeyError(f"Unknown shortcode: {shortcode}")
+                if lease_token is not None and (row[3] != "processing" or row[11] != lease_token):
+                    raise LeaseLost(f"{shortcode}: lease token no longer owns the job (status={row[3]})")
                 current = _row_to_item(row[:10])
                 max_attempts = int(row[10] or DEFAULT_MAX_ATTEMPTS)
                 new_attempts = current.attempts + (1 if count_attempt else 0)
                 new_status: QueueStatus = status
                 event_type = "status_change"
-                if status == "failed" and dead_letter_on_exhaustion and new_attempts >= max_attempts:
+                next_attempt_at: str | None = None
+                if status == "failed" and error_class == "retryable":
+                    if new_attempts >= max_attempts:
+                        new_status = "dead_letter"
+                        event_type = "dead_letter"
+                    else:
+                        new_status = "pending"
+                        event_type = "retry_scheduled"
+                        next_attempt_at = _future_iso(retry_delay_seconds(new_attempts))
+                elif status == "failed" and dead_letter_on_exhaustion and new_attempts >= max_attempts:
                     new_status = "dead_letter"
                     event_type = "dead_letter"
 
@@ -279,7 +359,8 @@ class SQLiteQueueStore:
 
                 conn.execute(
                     "UPDATE jobs SET status=?, updated_at=?, note_path=?, skip_reason=?, error=?, "
-                    "attempts=?, lease_owner=?, lease_expires_at=? WHERE shortcode=?",
+                    "attempts=?, lease_owner=?, lease_expires_at=?, lease_token=NULL, heartbeat_at=NULL, "
+                    "next_attempt_at=?, last_error_class=? WHERE shortcode=?",
                     (
                         new_status,
                         now_iso,
@@ -289,10 +370,15 @@ class SQLiteQueueStore:
                         new_attempts,
                         lease_owner,
                         lease_exp,
+                        next_attempt_at,
+                        error_class,
                         shortcode,
                     ),
                 )
-                self._record_event(conn, shortcode, event_type, new_status, trimmed_error or skip_reason, now_iso)
+                detail = trimmed_error or skip_reason
+                if next_attempt_at:
+                    detail = f"{detail or ''} (retry at {next_attempt_at})".strip()
+                self._record_event(conn, shortcode, event_type, new_status, detail, now_iso)
                 conn.execute("COMMIT")
                 return current.model_copy(
                     update={
@@ -307,6 +393,78 @@ class SQLiteQueueStore:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+
+    def claim(
+        self,
+        shortcode: str,
+        worker_id: str,
+        *,
+        ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
+        count_attempt: bool = True,
+        now_iso: str | None = None,
+    ) -> str | None:
+        """Claim a job for processing and return a fresh fencing token, or ``None`` if another live lease holds it.
+
+        Any status can be claimed (``reprocess`` claims ``processed`` jobs too) unless the job is
+        ``processing`` under an unexpired token. A claim always issues a new token, so every write made
+        under an older token is refused from then on.
+        """
+        now = now_iso or utcnow_iso()
+        expires = _future_iso(ttl_seconds, now)
+        token = secrets.token_hex(16)
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT status, lease_token, lease_expires_at FROM jobs WHERE shortcode = ?",
+                    (shortcode,),
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK")
+                    raise KeyError(f"Unknown shortcode: {shortcode}")
+                cur_status, cur_token, cur_exp = row
+                if cur_status == "processing" and cur_token and cur_exp and str(cur_exp) > now:
+                    conn.execute("ROLLBACK")
+                    return None
+                conn.execute(
+                    "UPDATE jobs SET status='processing', updated_at=?, attempts=attempts+?, lease_owner=?, "
+                    "lease_token=?, lease_epoch=lease_epoch+1, lease_expires_at=?, heartbeat_at=?, "
+                    "next_attempt_at=NULL WHERE shortcode=?",
+                    (now, 1 if count_attempt else 0, worker_id, token, expires, now, shortcode),
+                )
+                detail = f"worker={worker_id}" + (" (took over expired lease)" if cur_status == "processing" else "")
+                self._record_event(conn, shortcode, "claimed", "processing", detail, now)
+                conn.execute("COMMIT")
+                return token
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+
+    def heartbeat(
+        self,
+        shortcode: str,
+        lease_token: str,
+        *,
+        ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
+        now_iso: str | None = None,
+    ) -> bool:
+        """Extend a lease. Returns ``False`` when the token no longer owns the job (the lease is lost)."""
+        now = now_iso or utcnow_iso()
+        with closing(self._connect()) as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET lease_expires_at=?, heartbeat_at=? "
+                "WHERE shortcode=? AND lease_token=? AND status='processing'",
+                (_future_iso(ttl_seconds, now), now, shortcode, lease_token),
+            )
+            return cur.rowcount == 1
+
+    def lease_token(self, shortcode: str) -> str | None:
+        if not self.exists():
+            return None
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT lease_token FROM jobs WHERE shortcode = ?", (shortcode,)).fetchone()
+        return str(row[0]) if row and row[0] else None
 
     def acquire_lease(
         self,
@@ -385,8 +543,8 @@ class SQLiteQueueStore:
                         detail = "reclaimed stale processing lease"
                         requeued += 1
                     conn.execute(
-                        "UPDATE jobs SET status=?, updated_at=?, lease_owner=NULL, lease_expires_at=NULL "
-                        "WHERE shortcode=?",
+                        "UPDATE jobs SET status=?, updated_at=?, lease_owner=NULL, lease_expires_at=NULL, "
+                        "lease_token=NULL, heartbeat_at=NULL WHERE shortcode=?",
                         (new_status, now, item.shortcode),
                     )
                     self._record_event(conn, item.shortcode, event_type, new_status, detail, now)
@@ -418,7 +576,8 @@ class SQLiteQueueStore:
             ).fetchall()
         return {row[0]: _row_to_item(row) for row in rows}
 
-    def pending(self, *, retry_failed: bool = False) -> list[QueueItem]:
+    def pending(self, *, retry_failed: bool = False, now_iso: str | None = None) -> list[QueueItem]:
+        """Jobs ready to run, in enqueue order. Jobs scheduled for a later retry are left out until due."""
         if not self.exists():
             return []
         statuses = ("pending", "failed") if retry_failed else ("pending",)
@@ -427,8 +586,9 @@ class SQLiteQueueStore:
             rows = conn.execute(
                 f"SELECT shortcode, url, source, status, enqueued_at, updated_at, "
                 f"note_path, skip_reason, error, attempts FROM jobs "
-                f"WHERE status IN ({placeholders}) ORDER BY seq ASC",
-                statuses,
+                f"WHERE status IN ({placeholders}) AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
+                f"ORDER BY seq ASC",
+                (*statuses, now_iso or utcnow_iso()),
             ).fetchall()
         return [_row_to_item(row) for row in rows]
 

@@ -8,7 +8,7 @@ from typing import Literal
 
 import yaml
 from dotenv import find_dotenv, load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 CONFIG_SCHEMA_VERSION = 1
 DEPRECATED_CONFIG_KEYS: dict[str, str] = {}
@@ -58,6 +58,21 @@ class SynthesisConfig(BaseModel):
     folder_prompts: dict[str, str] = Field(default_factory=dict)
 
 
+class QueueConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Fenced leases, heartbeats and retry scheduling (RW-201/RW-202). Off by default for one release.
+    fencing: bool = False
+    lease_ttl_seconds: int = Field(120, ge=10, le=3600)
+    heartbeat_seconds: int = Field(40, ge=1, le=1200)
+
+    @model_validator(mode="after")
+    def _heartbeat_below_ttl(self) -> "QueueConfig":
+        if self.heartbeat_seconds * 2 > self.lease_ttl_seconds:
+            raise ValueError("queue.heartbeat_seconds must be at most half of queue.lease_ttl_seconds")
+        return self
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +86,7 @@ class Config(BaseModel):
     http_access_logs: bool = True
     extraction: ExtractionConfig = Field(default_factory=lambda: ExtractionConfig())
     synthesis: SynthesisConfig = Field(default_factory=lambda: SynthesisConfig())
+    queue: QueueConfig = Field(default_factory=lambda: QueueConfig())
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)

@@ -5,7 +5,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -325,7 +325,10 @@ class QueueManager:
         error: str | None = None,
         count_attempt: bool = False,
         dead_letter_on_exhaustion: bool = False,
+        lease_token: str | None = None,
+        error_class: Literal["retryable", "permanent"] | None = None,
     ) -> QueueItem:
+        """Transition a job. With ``lease_token`` the write is fenced and raises ``LeaseLost`` if stale."""
         with self._lock:
             self._ensure_migrated()
             index = self.load_index()
@@ -343,11 +346,37 @@ class QueueManager:
                 error=error,
                 count_attempt=count_attempt,
                 dead_letter_on_exhaustion=dead_letter_on_exhaustion,
+                lease_token=lease_token,
+                error_class=error_class,
             )
             self._append(updated)
             index[shortcode] = _index_entry(updated)
             self._save_index(index)
             return updated
+
+    def claim(self, shortcode: str, worker_id: str, *, ttl_seconds: int, count_attempt: bool = True) -> str | None:
+        """Claim a job under a new fencing token (``None`` if another live lease holds it)."""
+        with self._lock:
+            self._ensure_migrated()
+            index = self.load_index()
+            if self.store.get_item(shortcode) is None:
+                entry = index.get(shortcode)
+                if entry is None:
+                    raise KeyError(f"Unknown shortcode: {shortcode}")
+                seed = QueueItem(shortcode=shortcode, url=entry["url"], note_path=entry.get("note_path"))
+                self.store.upsert_job(seed, event_type="migrated", detail="seeded from index")
+            token = self.store.claim(shortcode, worker_id, ttl_seconds=ttl_seconds, count_attempt=count_attempt)
+            if token is not None:
+                item = self.store.get_item(shortcode)
+                if item is not None:
+                    self._append(item)
+                    index[shortcode] = _index_entry(item)
+                    self._save_index(index)
+            return token
+
+    def heartbeat(self, shortcode: str, lease_token: str, *, ttl_seconds: int) -> bool:
+        """Extend a lease; ``False`` means the lease was lost. Touches only SQLite (no index rewrite)."""
+        return self.store.heartbeat(shortcode, lease_token, ttl_seconds=ttl_seconds)
 
     def pending(self, *, retry_failed: bool = False) -> list[QueueItem]:
         if self.store.exists():
