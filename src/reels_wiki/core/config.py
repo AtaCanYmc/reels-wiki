@@ -82,6 +82,13 @@ class ArtifactsConfig(BaseModel):
     write_version: Literal[2, 3] = 2
 
 
+class LibraryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # LB-1: dual-write artifacts and evidence to <library_root>/sources/library.sqlite. Off by default for one release.
+    enabled: bool = False
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -101,6 +108,7 @@ class Config(BaseModel):
     synthesis: SynthesisConfig = Field(default_factory=lambda: SynthesisConfig())
     queue: QueueConfig = Field(default_factory=lambda: QueueConfig())
     artifacts: ArtifactsConfig = Field(default_factory=lambda: ArtifactsConfig())
+    library: LibraryConfig = Field(default_factory=lambda: LibraryConfig())
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)

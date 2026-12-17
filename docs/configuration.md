@@ -21,6 +21,10 @@ Unknown keys in `config.yaml` are rejected at load time (`extra="forbid"`). `sch
 
 With only `library_path` set and no `vault_path`, capture works without an Obsidian vault: `ingest`, `import-ig`, `stats`, `doctor`, the Telegram bot and the MCP and HTTP ingest and stats endpoints run normally. Commands that write or read Markdown notes (`process`, `reprocess`, `search`, `digest`, `review`) refuse with a clear error until a vault is configured.
 
+### Knowledge Library database (`library.enabled`)
+
+With `library.enabled: true`, each processed source is also recorded in `<library_path>/sources/library.sqlite` (sources, captures, artifacts and timed evidence). It is off by default and a library write failure never fails a job; it is reported as a warning. `reels-sync library import [--dry-run]` backfills it from the artifacts already under `sources/reels/` and is safe to run again. `reels-sync library doctor [--repair]` reports queue jobs and artifacts that are missing from the library and, with `--repair`, imports them. Schema migrations are versioned and the file is backed up before one runs.
+
 ## Custom Note Template (`template_path`)
 
 Set `template_path` in `config.yaml` to render custom Markdown bodies via a sandboxed Jinja2 environment while keeping required frontmatter (`status`, `created`) and `_index.md` / `_log.md` invariants intact. See [Deployment and Scheduling](deployment.md#5-custom-note-templates-template_path) for available template variables.

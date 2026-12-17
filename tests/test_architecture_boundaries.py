@@ -6,7 +6,7 @@ Layers (see ROADMAP.md, "Product direction and architecture"):
 - capture: ``ingestion``, ``storage``
 - processing: ``pipeline.extractor``, ``pipeline.synthesizer``, ``extractors``, ``providers``, ``knowledge``, ``prompts``
 - knowledge: ``library`` (new)
-- orchestration: ``pipeline.runner``, ``pipeline.lease`` and the ``pipeline`` package facade
+- orchestration: ``pipeline.runner``, ``pipeline.lease``, ``pipeline.library_sync`` and the ``pipeline`` package facade
 - integration: ``vault``, ``integrations``, ``interfaces`` (may import anything)
 
 ``KNOWN_VIOLATIONS`` lists today's exceptions with the task that removes each. It may only shrink.
@@ -40,7 +40,7 @@ MAX_KNOWN_VIOLATIONS = 3  # lower this when a task removes an entry; never raise
 
 def layer_of(module: str) -> str:
     head = module.split(".", 1)[0]
-    if module in ("pipeline", "pipeline.runner", "pipeline.lease"):  # the package facade re-exports the runner
+    if module in ("pipeline", "pipeline.runner", "pipeline.lease", "pipeline.library_sync"):  # the package facade re-exports the runner
         return "orchestration"
     if head == "pipeline" or head in ("extractors", "providers", "knowledge", "prompts"):
         return "processing"

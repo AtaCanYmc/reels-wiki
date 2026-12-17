@@ -15,6 +15,7 @@ from ..vault.context import VaultContext
 from ..vault.writer import write_synthesis
 from .extractor import ExtractionError, artifact_path, extract_reel, load_artifact, save_artifact
 from .lease import LeaseKeeper, LeaseLost, classify_error, worker_id
+from .library_sync import commit_artifact
 from .synthesizer import synthesize
 
 Progress = Callable[[dict], None]
@@ -83,6 +84,7 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
     if artifact.synthesis_metrics is not None:
         _checkpoint(keeper, sc)
         save_artifact(cfg.library_root, artifact, write_version=cfg.artifacts.write_version)
+    library_warning = _library_commit(cfg, artifact, token, keeper)
     _checkpoint(keeper, sc)
     result = write_synthesis(
         queue,
@@ -94,12 +96,25 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
         enable_backlinks=cfg.enable_backlinks,
         lease_token=token,
     )
-    result["warnings"] = artifact.warnings
+    result["warnings"] = artifact.warnings + ([library_warning] if library_warning else [])
     result["steps"] = artifact.steps_used
     result["downloaded"] = downloaded
     if artifact.synthesis_metrics is not None:
         result["synthesis_metrics"] = artifact.synthesis_metrics.model_dump()
     return result
+
+
+def _library_commit(cfg: Config, artifact: RawReelArtifact, token: str | None, keeper: LeaseKeeper | None) -> str | None:
+    """Dual-write to the library (``library.enabled``). The library is derived data, so a failure here is a
+    warning, not a failed job: ``reels-sync library doctor --repair`` re-imports what is missing (Q-4)."""
+    if not cfg.library.enabled:
+        return None
+    _checkpoint(keeper, artifact.shortcode)
+    try:
+        commit_artifact(cfg.library_root, artifact, job_shortcode=artifact.shortcode, lease_token=token)
+    except Exception as exc:  # noqa: BLE001
+        return f"library commit failed, run 'reels-sync library doctor --repair': {type(exc).__name__}: {str(exc)[:200]}"
+    return None
 
 
 def process_item(
