@@ -368,7 +368,8 @@ def synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> Atom
     """
     if not artifact.has_content():
         return AtomicNoteSynthesis(should_keep=False, skip_reason="No extractable content (empty caption, transcript and visuals)")
-    if cfg.synthesis.contract == "knowledge":
+    # Without a vault there is no note to write, so the evidence-id contract is used and its items are the output.
+    if cfg.synthesis.contract == "knowledge" or not cfg.has_vault:
         result, metrics = extract_knowledge(artifact, cfg)
         artifact.synthesis_metrics = metrics
         artifact.attach_knowledge(result)

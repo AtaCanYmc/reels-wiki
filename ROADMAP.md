@@ -56,7 +56,7 @@ Status on main `ba15e9c`: AR-1 implemented and tested (`library_path`, `tests/te
 
 Incremental tasks (each needs approval before it starts; existing `vault/` imports keep working through shims):
 
-- [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203.
+- [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203. Status: tested; migration step 12 done (vault-less `process`/`reprocess` write only to the library, `init` defaults to library-only).
 - [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
 - [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
 - [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1): evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. No review UI yet; seed-set quality not measured.

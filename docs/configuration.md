@@ -19,7 +19,9 @@ Unknown keys in `config.yaml` are rejected at load time (`extra="forbid"`). `sch
 
 `library_path` is where the capture queue, extraction artifacts and indexes live (`sources/` and `inbox/` under it). It defaults to `vault_path`, so existing setups change nothing. `$REELS_WIKI_LIBRARY` overrides it.
 
-With only `library_path` set and no `vault_path`, capture works without an Obsidian vault: `ingest`, `import-ig`, `stats`, `doctor`, the Telegram bot and the MCP and HTTP ingest and stats endpoints run normally. Commands that write or read Markdown notes (`process`, `reprocess`, `search`, `digest`, `review`) refuse with a clear error until a vault is configured.
+With only `library_path` set and no `vault_path`, reels-wiki runs without an Obsidian vault. Capture (`ingest`, `import-ig`, the Telegram bot, MCP and HTTP ingest) and `stats` and `doctor` work as usual. `process` and `reprocess` also work: they use the evidence-id contract (`synthesis.contract: knowledge`) and write sources, evidence and knowledge items to the library database, which is always on in this mode, and they write no Markdown. Without a vault a library write failure fails the job, so it is retried, because the library is the only output. Read results with `reels-sync library search` or the `/v1` API. Only the commands that read or write Markdown notes (`search`, `digest`, `review`) need a vault.
+
+`reels-sync init` sets up a library without a vault by default. Answer yes to the vault question, or pass `--vault`, to also write notes. Existing `config.yaml` files are not changed.
 
 ### Knowledge Library database (`library.enabled`)
 
