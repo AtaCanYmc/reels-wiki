@@ -208,7 +208,7 @@ def test_bad_secret_values_are_rejected_without_echo(paths: SetupPaths) -> None:
     ("relative/lib", "absolute"),
     ("~/a/../b", "'..'"),
     ("~", "home folder"),
-    ("/", "root"),
+    (Path.home().anchor, "root"),  # "/" on POSIX, "C:\\" on Windows
     ("", "choose a folder"),
 ])
 def test_invalid_storage_paths_are_refused(home: Path, raw: str, needle: str) -> None:
