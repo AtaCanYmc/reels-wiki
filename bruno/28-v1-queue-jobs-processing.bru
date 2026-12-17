@@ -1,0 +1,20 @@
+meta {
+  name: v1 Queue jobs-processing
+  type: http
+  seq: 28
+}
+
+get {
+  url: {{baseUrl}}/v1/queue/jobs?status=processing
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+}

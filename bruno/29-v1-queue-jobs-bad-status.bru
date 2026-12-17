@@ -1,0 +1,20 @@
+meta {
+  name: v1 Queue jobs-bad-status
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{baseUrl}}/v1/queue/jobs?status=bogus
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.api_version: eq 1
+}

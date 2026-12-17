@@ -266,6 +266,9 @@ def make_http_server(
             if route.startswith("/v1/system/"):
                 self._handle_system(route, qs)
                 return
+            if route == "/v1/queue/jobs" or route.startswith("/v1/queue/jobs/"):
+                self._handle_queue(route, qs)
+                return
             store = LibraryStore(library)
             if route == "/v1/stats":
                 self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
@@ -326,6 +329,39 @@ def make_http_server(
                 self._send_json(404, {"error": "Not found"})
                 return
             self._send_json(200, studio_api.redact_tree({**version, **payload}))
+
+        def _handle_queue(self, route: str, qs: dict[str, list[str]]) -> None:
+            """Read-only Queue Inspector routes (Studio S1). Lease tokens appear only as fingerprints."""
+            version = {"api_version": library_api.API_VERSION}
+            if route == "/v1/queue/jobs":
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 50)
+                ok2, offset = self._parse_int(qs.get("offset", [None])[0], "offset", 0) if ok else (False, None)
+                if not (ok and ok2):
+                    return
+                try:
+                    payload = studio_api.queue_jobs(resolved_cfg, status=qs.get("status", [None])[0] or None,
+                                                    limit=limit or 50, offset=offset or 0)
+                except ValueError as exc:
+                    self._send_json(400, {**version, "error": str(exc)})
+                    return
+                self._send_json(200, studio_api.redact_tree({**version, **payload}))
+                return
+            rest = unquote(route[len("/v1/queue/jobs/"):])
+            shortcode, _, tail = rest.partition("/")
+            if not shortcode or tail not in ("", "events"):
+                self._send_json(404, {"error": "Not found"})
+                return
+            if tail == "events":
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 200)
+                if not ok:
+                    return
+                found = studio_api.queue_job_events(resolved_cfg, shortcode, limit=limit or 200)
+            else:
+                found = studio_api.queue_job(resolved_cfg, shortcode)
+            if found is None:
+                self._send_json(404, {**version, "error": "unknown job"})
+                return
+            self._send_json(200, studio_api.redact_tree({**version, **found}))
 
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
