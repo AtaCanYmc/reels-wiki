@@ -58,6 +58,9 @@ class SynthesisConfig(BaseModel):
     temperature: float = Field(0.2, ge=0, le=2)
     max_input_chars: int = Field(12000, ge=1000)
     folder_prompts: dict[str, str] = Field(default_factory=dict)
+    # "atomic" is today's note prompt; "knowledge" is the evidence-id contract (KN-1). Atomic stays the
+    # default until the library MVP gate.
+    contract: Literal["atomic", "knowledge"] = "atomic"
 
 
 class QueueConfig(BaseModel):

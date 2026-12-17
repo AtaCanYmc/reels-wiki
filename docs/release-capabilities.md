@@ -36,6 +36,7 @@ Published Python package: **0.1.5** (PyPI). Next Python release: **0.1.6** (rele
 | Artifact V3 (deterministic evidence ids, modality, timing source, run provenance) | Tested | `tests/test_artifact_v3.py` | `artifacts.write_version: 3` opt-in; V2 output byte-identical to 0.1.5 golden files |
 | Capture without an Obsidian vault (`library_path`) | Tested | `tests/test_library_path.py` | Note commands still need `vault_path` |
 | Knowledge Library database (`sources/library.sqlite`): sources, captures, artifacts, evidence | Tested | `tests/test_library_store.py` | `library.enabled` off by default; no search or knowledge items yet |
+| Evidence-id knowledge extraction (`synthesis.contract: knowledge`): validation, rejection log, deterministic item ids, reprocessing rules, reviews | Tested | `tests/test_knowledge_contract.py` | Off by default; checked against stub providers only, not live models |
 | `reels-sync library import` (backfill from stored artifacts) and `library doctor` (queue/library consistency) | Tested | `tests/test_library_store.py` | Idempotent; `--dry-run` writes nothing |
 | Artifact Schema V2 and `EvidenceSegment` | Implemented, experimental | `tests/test_e2e_m3_extraction_v2.py` | May change before it is declared stable |
 | Timestamped evidence from subtitles | Implemented for local media only | `tests/test_e2e_m3_extraction_v2.py` | The URL extractor still flattens subtitles (M3) |

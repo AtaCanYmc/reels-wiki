@@ -67,6 +67,7 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `ollama_model` | `llama3.1:8b` | Local model name when provider is `ollama` |
 | `ollama_api_key` | `ollama` | Bearer token sent to the OpenAI-compatible local endpoint |
 | `folder_prompts` | `{}` | Mapping of folder names (e.g. `tools`, `learning`) to synthesis guidance appended to the prompt |
+| `contract` | `atomic` | `atomic` uses the note prompt. `knowledge` uses the evidence-id contract: the model cites numbered evidence (E1, E2, ...) and never writes quotes or times; items are validated, rejections logged, and the note is built from the items. Items are stored only with `library.enabled: true` |
 
 ## Top-Level Vault & HTTP Options
 

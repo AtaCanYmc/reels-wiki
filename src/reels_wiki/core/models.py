@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 ARTIFACT_SCHEMA_VERSION = 1
 ARTIFACT_SCHEMA_V2 = 2
@@ -131,6 +131,15 @@ class RawReelArtifact(BaseModel):
     steps_used: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     synthesis_metrics: SynthesisMetrics | None = None
+    # Validated knowledge extraction (KN-1) for the library; never serialized into the artifact file.
+    _knowledge: Any = PrivateAttr(default=None)
+
+    @property
+    def knowledge(self) -> Any:
+        return self._knowledge
+
+    def attach_knowledge(self, result: Any) -> None:
+        self._knowledge = result
     extracted_at: str = Field(default_factory=utcnow_iso)
     # Artifact V3 fields; excluded from V1/V2 output.
     source_id: str | None = None

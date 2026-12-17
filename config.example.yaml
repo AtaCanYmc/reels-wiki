@@ -38,6 +38,7 @@ synthesis:
   max_retries: 3
   temperature: 0.2
   max_input_chars: 12000
+  contract: atomic           # knowledge = evidence-id extraction (cited items, stored in the library)
 
 artifacts:
   write_version: 2           # 3 writes Artifact V3 (deterministic evidence ids, provenance); keeps a pre-V3 copy

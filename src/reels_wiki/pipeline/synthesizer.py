@@ -6,14 +6,25 @@ import re
 import threading
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Callable
+from contextvars import ContextVar
+from typing import Any, Callable, TypeVar
 
 import httpx
 from pydantic import ValidationError
 
 from ..core.config import Config, ConfigError
+from ..core.knowledge import KnowledgeExtraction
 from ..core.models import AtomicNoteSynthesis, RawReelArtifact, SynthesisMetrics
 from ..core.utils import slugify
+from ..knowledge.extraction import (
+    EvidenceChunk,
+    EvidenceWindow,
+    KnowledgeResult,
+    build_evidence_window,
+    finalize,
+    to_atomic_note,
+    validate_chunk,
+)
 from ..prompts import render_prompt
 from ..vault.context import VaultContext
 
@@ -23,6 +34,11 @@ class SynthesisError(RuntimeError):
 
 
 SYSTEM_PROMPT = render_prompt("synthesis_system.j2")
+KNOWLEDGE_SYSTEM_PROMPT = render_prompt("knowledge_system.j2")
+
+# JSON schema for providers that support schema-constrained decoding (Gemini). Set per request.
+_RESPONSE_SCHEMA: ContextVar[dict[str, Any] | None] = ContextVar("reels_wiki_response_schema", default=None)
+T = TypeVar("T")
 
 
 def _schema_text() -> str:
@@ -143,7 +159,8 @@ class GeminiProvider(BaseProvider):
             response_mime_type="application/json",
         )
         try:  # JSON-schema-constrained decoding when the installed SDK supports it
-            config = types.GenerateContentConfig(**kwargs, response_json_schema=AtomicNoteSynthesis.model_json_schema())
+            schema = _RESPONSE_SCHEMA.get() or AtomicNoteSynthesis.model_json_schema()
+            config = types.GenerateContentConfig(**kwargs, response_json_schema=schema)
         except (TypeError, ValidationError):
             config = types.GenerateContentConfig(**kwargs)
         resp = client.models.generate_content(model=cfg.synthesis.gemini_model, contents=user, config=config)
@@ -214,6 +231,13 @@ def _provider_model(provider: str, cfg: Config) -> str | None:
 
 
 def _run_provider(provider: str, user: str, cfg: Config) -> tuple[AtomicNoteSynthesis, SynthesisMetrics]:
+    return _run_structured(provider, SYSTEM_PROMPT, user, cfg, AtomicNoteSynthesis.model_validate)
+
+
+def _run_structured(
+    provider: str, system: str, user: str, cfg: Config, parse: Callable[[dict], T]
+) -> tuple[T, SynthesisMetrics]:
+    """Call ``provider`` until ``parse`` accepts its JSON, asking it to repair invalid replies."""
     cfg.require_key(provider)
     prompt: str = user
     last_err: Exception | None = None
@@ -226,12 +250,12 @@ def _run_provider(provider: str, user: str, cfg: Config) -> tuple[AtomicNoteSynt
         try:
             if isinstance(impl, BaseProvider):
                 impl.last_usage = {}
-            raw = impl(SYSTEM_PROMPT, prompt, cfg)
+            raw = impl(system, prompt, cfg)
             usage = impl.last_usage if isinstance(impl, BaseProvider) else {}
             prompt_tokens += int(usage.get("prompt_tokens", 0))
             completion_tokens += int(usage.get("completion_tokens", 0))
             total_tokens += int(usage.get("total_tokens", 0))
-            parsed = AtomicNoteSynthesis.model_validate(parse_json_object(raw))
+            parsed = parse(parse_json_object(raw))
             metrics = SynthesisMetrics(
                 provider=provider,
                 model=_provider_model(provider, cfg),
@@ -280,10 +304,75 @@ def normalize_synthesis(syn: AtomicNoteSynthesis, ctx: VaultContext, artifact: R
     )
 
 
+def build_knowledge_prompt(artifact: RawReelArtifact, chunk: EvidenceChunk, chunk_count: int) -> str:
+    return render_prompt(
+        "knowledge_user.j2",
+        schema_text=json.dumps(KnowledgeExtraction.model_json_schema(), ensure_ascii=False, indent=1),
+        platform=artifact.platform or "unknown",
+        creator=artifact.creator or "unknown",
+        title=artifact.title or "",
+        duration=artifact.duration or "unknown",
+        chunk_number=chunk.index + 1,
+        chunk_count=chunk_count,
+        evidence=chunk.render(),
+    )
+
+
+def _extract_chunk(provider: str, artifact: RawReelArtifact, chunk: EvidenceChunk, window: EvidenceWindow,
+                   result: KnowledgeResult, cfg: Config) -> SynthesisMetrics:
+    user = build_knowledge_prompt(artifact, chunk, len(window.chunks))
+
+    def parse(raw: dict) -> dict:
+        # Whole-response contract errors raise here and trigger the repair prompt; per-item problems are
+        # rejected and logged by validate_chunk on the accepted response.
+        KnowledgeExtraction.model_validate(raw)
+        return raw
+
+    token = _RESPONSE_SCHEMA.set(KnowledgeExtraction.model_json_schema())
+    try:
+        raw, metrics = _run_structured(provider, KNOWLEDGE_SYSTEM_PROMPT, user, cfg, parse)
+    finally:
+        _RESPONSE_SCHEMA.reset(token)
+    validate_chunk(raw, chunk, window, result)
+    return metrics
+
+
+def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[KnowledgeResult, SynthesisMetrics]:
+    """Run the evidence-id contract over every evidence chunk with provider fallback (KN-1)."""
+    window = build_evidence_window(artifact, cfg.synthesis.max_input_chars)
+    providers = [cfg.synthesis.provider]
+    if cfg.synthesis.fallback_provider and cfg.synthesis.fallback_provider != cfg.synthesis.provider:
+        providers.append(cfg.synthesis.fallback_provider)
+    errors: list[str] = []
+    for provider in providers:
+        result = KnowledgeResult(source_id=window.source_id)
+        total = SynthesisMetrics(provider=provider, model=_provider_model(provider, cfg))
+        try:
+            for chunk in window.chunks:
+                m = _extract_chunk(provider, artifact, chunk, window, result, cfg)
+                total.prompt_tokens += m.prompt_tokens
+                total.completion_tokens += m.completion_tokens
+                total.total_tokens += m.total_tokens
+                total.retries += m.retries
+            return finalize(result), total
+        except (SynthesisError, ConfigError) as exc:
+            errors.append(str(exc))
+    raise SynthesisError(" | ".join(errors))
+
+
 def synthesize(artifact: RawReelArtifact, ctx: VaultContext, cfg: Config) -> AtomicNoteSynthesis:
-    """Return a normalised synthesis. Content-free artifacts are skipped without spending an LLM call."""
+    """Return a normalised synthesis. Content-free artifacts are skipped without spending an LLM call.
+
+    With ``synthesis.contract: knowledge`` the model follows the evidence-id contract and the validated
+    result is kept on ``artifact.knowledge`` for the library; the note is built by ``to_atomic_note``.
+    """
     if not artifact.has_content():
         return AtomicNoteSynthesis(should_keep=False, skip_reason="No extractable content (empty caption, transcript and visuals)")
+    if cfg.synthesis.contract == "knowledge":
+        result, metrics = extract_knowledge(artifact, cfg)
+        artifact.synthesis_metrics = metrics
+        artifact.attach_knowledge(result)
+        return normalize_synthesis(to_atomic_note(result), ctx, artifact)
     user = build_user_prompt(
         artifact,
         ctx,

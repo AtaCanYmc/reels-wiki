@@ -14,6 +14,7 @@ import frontmatter
 from ..core.artifact_v3 import source_id_for, upgrade_artifact_v3
 from ..core.models import RawReelArtifact
 from ..ingestion.queue_manager import QueueManager
+from ..library.items import record_knowledge
 from ..library.store import LibraryStore, canonical_json_sha256
 from .extractor import artifact_path
 
@@ -41,13 +42,21 @@ def _rel(root: Path, path: Path) -> str:
 def commit_artifact(
     root: Path, artifact: RawReelArtifact, *, job_shortcode: str | None = None, lease_token: str | None = None
 ) -> dict[str, Any]:
-    """Dual-write hook used by the runner after the artifact file is saved."""
-    return LibraryStore(root).import_artifact(
+    """Dual-write hook used by the runner after the artifact file is saved. A validated knowledge extraction
+    attached by ``synthesize`` (``synthesis.contract: knowledge``) is recorded as a new run of the source."""
+    store = LibraryStore(root)
+    res = store.import_artifact(
         artifact,
         storage_path=_rel(root, artifact_path(root, artifact.shortcode)),
         job_shortcode=job_shortcode or artifact.shortcode,
         lease_token=lease_token,
     )
+    if artifact.knowledge is not None:
+        res["knowledge"] = record_knowledge(
+            store, artifact.knowledge, job_shortcode=job_shortcode or artifact.shortcode,
+            lease_token=lease_token, metrics=artifact.synthesis_metrics,
+        )
+    return res
 
 
 _BACKFILL_BATCH = 200

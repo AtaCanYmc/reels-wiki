@@ -57,7 +57,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203.
 - [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
 - [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
-- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401.
+- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1): evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. No review UI yet; seed-set quality not measured.
 - [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Search not started.
 - [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library.
 - [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API.
