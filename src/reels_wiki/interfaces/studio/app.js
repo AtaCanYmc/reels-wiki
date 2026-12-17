@@ -744,7 +744,424 @@ async function sandboxPost(path, payload, done) {
   await Promise.all([loadJob(sc), loadQueue()]);
   setStatus(message, failed);
 }
-const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
+// ------------------------------------------------------------------ Setup wizard
+// The draft (never the keys) is kept in this browser so setup can be left and resumed. Keys live only in the
+// password fields until they are saved, and the server never sends one back.
+const DRAFT_KEY = 'reels-wiki-setup-draft';
+const KEY_TESTS = { GROQ_API_KEY: 'groq', GEMINI_API_KEY: 'gemini' };
+const wiz = { step: 1, draft: null, state: null, creds: [], saving: false, done: false };
+
+function defaultDraft() {
+  return {
+    mode: 'quick',
+    storage: { kind: 'library', library_path: '', notes_path: '', library_enabled: true },
+    providers: { synthesis: 'groq', fallback: 'none', whisper: 'groq', vision: false, ollama_base_url: 'http://localhost:11434/v1', ollama_model: 'llama3.1:8b' },
+    integrations: { studio_write_api: false, mcp_write_tools: false, obsidian_backlinks: false },
+    telegram: false, sandbox_path: '',
+  };
+}
+
+const radioValue = (name) => (document.querySelector('input[name=' + name + ']:checked') || {}).value;
+const setRadio = (name, value) => { const r = document.querySelector('input[name=' + name + '][value="' + value + '"]'); if (r) r.checked = true; };
+
+function readForm() {
+  const d = wiz.draft;
+  d.mode = radioValue('w-mode') || 'quick';
+  d.storage.kind = radioValue('w-storage') || 'library';
+  d.storage.library_path = $('w-lib').value.trim();
+  d.storage.notes_path = $('w-notes').value.trim();
+  d.storage.library_enabled = $('w-libdb').checked;
+  d.sandbox_path = $('w-sandbox').value.trim();
+  Object.assign(d.providers, { synthesis: $('w-syn').value, fallback: $('w-fallback').value, whisper: $('w-whisper').value,
+    vision: $('w-vision').checked, ollama_base_url: $('w-ollama-url').value.trim(), ollama_model: $('w-ollama-model').value.trim() });
+  Object.assign(d.integrations, { studio_write_api: $('w-writeapi').checked, mcp_write_tools: $('w-mcpwrite').checked,
+    obsidian_backlinks: $('w-backlinks').checked });
+  d.telegram = $('w-tg').checked;
+  if (d.mode === 'quick') { d.providers.fallback = 'none'; if (d.storage.kind === 'custom') d.storage.kind = 'library'; }
+}
+
+function fillForm() {
+  const d = wiz.draft;
+  setRadio('w-mode', d.mode); setRadio('w-storage', d.storage.kind);
+  $('w-lib').value = d.storage.library_path || ''; $('w-notes').value = d.storage.notes_path || '';
+  $('w-libdb').checked = d.storage.library_enabled !== false; $('w-sandbox').value = d.sandbox_path || '';
+  $('w-syn').value = d.providers.synthesis; $('w-fallback').value = d.providers.fallback; $('w-whisper').value = d.providers.whisper;
+  $('w-vision').checked = !!d.providers.vision; $('w-ollama-url').value = d.providers.ollama_base_url || ''; $('w-ollama-model').value = d.providers.ollama_model || '';
+  $('w-writeapi').checked = !!d.integrations.studio_write_api; $('w-mcpwrite').checked = !!d.integrations.mcp_write_tools;
+  $('w-backlinks').checked = !!d.integrations.obsidian_backlinks; $('w-tg').checked = !!d.telegram;
+}
+
+function persistDraft() {
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ step: wiz.step, draft: wiz.draft })); } catch { /* storage full or blocked */ }
+}
+
+const blankToNull = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
+function payload(withSecrets) {
+  const d = wiz.draft;
+  const out = {
+    mode: d.mode, sandbox_path: blankToNull(d.sandbox_path),
+    storage: { kind: d.storage.kind, library_path: blankToNull(d.storage.library_path), notes_path: blankToNull(d.storage.notes_path), library_enabled: d.storage.library_enabled },
+    providers: { ...d.providers }, integrations: { ...d.integrations },
+  };
+  if (withSecrets) {
+    const v = (id) => { const n = $(id); return n && n.value.trim() ? n.value.trim() : null; };
+    out.secrets = { groq_api_key: v('w-key-GROQ_API_KEY'), gemini_api_key: v('w-key-GEMINI_API_KEY'),
+      telegram_bot_token: d.telegram ? v('w-tg-token') : null, telegram_allowed_chat_id: d.telegram ? v('w-tg-chat') : null };
+  }
+  return out;
+}
+
+const skipped = (n) => wiz.draft.mode === 'sandbox' && (n === 4 || n === 5);
+
+function renderSteps() {
+  for (const li of document.querySelectorAll('#w-steps li')) {
+    const n = Number(li.dataset.step);
+    li.className = n === wiz.step ? 'current' : skipped(n) ? 'skipped' : n < wiz.step ? 'done' : '';
+    if (n === wiz.step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  }
+  for (const s of document.querySelectorAll('.w-step')) s.hidden = Number(s.dataset.step) !== wiz.step;
+  $('w-back').disabled = wiz.step === 1 || wiz.saving;
+  $('w-next').hidden = wiz.step === 6;
+  $('w-next').disabled = wiz.saving;
+  const adv = wiz.draft.mode === 'advanced';
+  for (const n of document.querySelectorAll('[data-advanced]')) n.hidden = !adv;
+  renderStorageFields(); renderIntegrations();
+}
+
+function renderState() {
+  const st = wiz.state;
+  if (!st) return;
+  const box = $('w-state');
+  const lines = [];
+  let cls = 'ok', title;
+  if (st.status === 'fresh') {
+    cls = ''; title = 'New installation. Settings will be saved to ' + st.config_path + '.';
+    if (st.default_library && st.default_library.exists) lines.push('Existing data found in ' + st.default_library.path + ' (' + st.default_library.artifacts + ' artifacts). Choosing that folder keeps it; nothing is deleted.');
+  } else if (st.status === 'invalid') {
+    cls = 'bad'; title = 'The configuration at ' + st.config_path + ' does not load. The wizard can replace it; a backup is kept.';
+    lines.push(st.config_error || '');
+  } else if (st.status === 'incomplete') {
+    cls = 'warn'; title = 'Setup is incomplete. The settings below are loaded from ' + st.config_path + '.';
+    for (const m of st.missing) lines.push('Missing ' + m.item + (m.detail ? ': ' + m.detail : ''));
+  } else {
+    title = 'reels-wiki is set up (' + st.config_path + '). Change anything and save; the current file is backed up first.';
+    if (st.data) lines.push('Library: ' + st.data.path + ' · ' + st.data.artifacts + ' artifacts' + (st.data.library_db ? ' · library database present' : ''));
+  }
+  box.className = 'w-state ' + cls;
+  box.replaceChildren(el('strong', {}, title), ...(lines.filter(Boolean).length ? [el('ul', {}, lines.filter(Boolean).map((t) => el('li', {}, t)))] : []));
+  $('w-readonly').hidden = !!st.can_save;
+}
+
+function renderStorageFields() {
+  const d = wiz.draft;
+  const sandboxMode = d.mode === 'sandbox';
+  $('w-storage-normal').hidden = sandboxMode; $('w-storage-sandbox').hidden = !sandboxMode;
+  const k = radioValue('w-storage') || d.storage.kind;
+  const vault = k === 'obsidian' || k === 'markdown';
+  $('w-notes-wrap').hidden = !(vault || (k === 'custom'));
+  $('w-notes-wrap').firstChild.textContent = k === 'obsidian' ? 'Obsidian vault folder (must exist) ' : k === 'custom' ? 'Notes folder (optional) ' : 'Markdown notes folder ';
+  $('w-lib-wrap').hidden = vault && d.mode !== 'advanced';
+  $('w-lib-note').textContent = vault ? '(optional; defaults to the notes folder)' : '';
+  $('w-lib').placeholder = vault ? 'same as the notes folder' : '~/reels-wiki-library';
+  $('w-libdb-wrap').hidden = !(vault || (k === 'custom' && $('w-notes').value.trim()));
+  renderWhere(k);
+}
+
+function renderWhere(kind) {
+  const d = wiz.draft;
+  if (d.mode === 'sandbox') { $('w-where').replaceChildren(); return; }
+  const notes = $('w-notes').value.trim();
+  const lib = $('w-lib').value.trim() || ((kind === 'obsidian' || kind === 'markdown') && notes ? notes : '~/reels-wiki-library');
+  const rows = {
+    'Captures': lib + '/inbox/reels-queue.jsonl',
+    'SQLite databases': lib + '/sources/library.sqlite (knowledge), ' + lib + '/sources/.reels_queue.sqlite (queue)',
+    'Artifacts (transcripts, evidence)': lib + '/sources/reels/<id>.json',
+    'Generated notes': notes ? notes + '/<folder>/<slug>.md' : 'none: knowledge items live in the library',
+    'Config and keys': wiz.state ? wiz.state.config_path + ' and .env beside it' : '',
+  };
+  $('w-where').replaceChildren(el('dl', {}, Object.entries(rows).flatMap(([k, v]) => [el('dt', {}, k), el('dd', { class: 'mono' }, v)])));
+}
+
+function renderIntegrations() {
+  const d = wiz.draft;
+  const k = d.storage.kind;
+  const vault = k === 'obsidian' || k === 'markdown' || (k === 'custom' && d.storage.notes_path);
+  $('w-obs-text').textContent = vault ? 'Notes go to ' + (d.storage.notes_path || 'your notes folder') + '. Install the reels-wiki Obsidian plugin from obsidian-plugin/ to capture from Obsidian.'
+    : 'Not used: you chose the Knowledge Library only. Pick a vault in the Storage step to write notes.';
+  $('w-backlinks-wrap').hidden = !vault;
+  $('w-tg-fields').hidden = !$('w-tg').checked;
+  const cfgPath = wiz.state ? wiz.state.config_path : '~/.config/reels-wiki/config.yaml';
+  $('w-mcp-snippet').textContent = JSON.stringify({ mcpServers: { 'reels-wiki': { command: 'reels-wiki-mcp', env: { REELS_WIKI_CONFIG: cfgPath } } } }, null, 2);
+}
+
+function showFieldErrors(errors) {
+  for (const n of document.querySelectorAll('.w-err')) n.textContent = '';
+  for (const n of document.querySelectorAll('#panel-setup input.invalid')) n.classList.remove('invalid');
+  let other = [];
+  for (const e of errors || []) {
+    const slot = document.querySelector('.w-err[data-for="' + e.field + '"]');
+    if (slot) { slot.textContent = e.message; const input = slot.parentElement.querySelector('input'); if (input) input.classList.add('invalid'); }
+    else other.push(e.field + ': ' + e.message);
+  }
+  return other;
+}
+
+function renderDiagnostics(diag) {
+  const group = (required) => el('div', { class: 'w-checks' }, diag.checks.filter((c) => c.required === required).map((c) =>
+    el('div', { class: 'w-check' }, el('span', { class: 'pill ' + (c.ok ? 'ok' : required ? 'bad' : 'na') }, c.ok ? 'OK' : required ? 'FAIL' : 'missing'),
+      el('strong', {}, c.label), c.detail ? el('span', { class: 'detail' }, c.detail) : null, c.fix ? el('span', { class: 'fix' }, 'Fix: ' + c.fix) : null)));
+  $('w-diag').replaceChildren(el('h4', {}, 'Required'), group(true), el('h4', {}, 'Optional'), group(false),
+    diag.required_failures ? el('p', { class: 'hint' }, diag.required_failures + ' required check(s) failed. You can continue, but processing will not work until they are fixed.') : null);
+}
+
+async function runDiagnostics() {
+  $('w-diag').replaceChildren(el('span', { class: 'spin' }), ' Checking...');
+  try { renderDiagnostics(await api('/v1/setup/diagnostics')); } catch (err) { $('w-diag').replaceChildren(el('p', { class: 'hint' }, err.message)); }
+}
+
+async function validate(withSecrets) {
+  const res = await api('/v1/setup/validate', { draft: payload(withSecrets) });
+  return res.validation;
+}
+
+function renderKeys() {
+  const rows = wiz.creds.filter((c) => c.key in KEY_TESTS);
+  const keep = {};
+  for (const n of document.querySelectorAll('#w-keys input')) keep[n.id] = n.value;
+  $('w-keys').replaceChildren(...(rows.length ? rows.map((c) => {
+    const input = el('input', { id: 'w-key-' + c.key, type: 'password', autocomplete: 'new-password', spellcheck: 'false',
+      placeholder: c.set ? 'stored; leave blank to keep' : 'paste the key', 'aria-label': c.key });
+    input.value = keep['w-key-' + c.key] || '';
+    const out = el('span', { class: 'muted' });
+    const btn = el('button', { type: 'button' }, 'Test connection');
+    btn.addEventListener('click', () => testProvider(KEY_TESTS[c.key], input.value.trim(), out, btn));
+    return el('div', { class: 'w-key' },
+      el('div', {}, el('strong', { class: 'mono' }, c.key), ' ', el('span', { class: 'pill ' + (c.required ? 'bad' : 'na') }, c.required ? 'required' : 'optional'),
+        ' ', el('span', { class: 'pill ' + (c.set ? 'ok' : 'na') }, c.set ? 'stored' : 'not set')),
+      input, el('div', { class: 'w-test' }, btn, out), el('span', { class: 'why' }, 'Used for: ' + c.reasons.join('; ') + '.'));
+  }) : [el('p', { class: 'muted' }, 'No API key is needed for this choice.')]));
+  $('w-ollama').hidden = !(wiz.draft.providers.synthesis === 'ollama' || wiz.draft.providers.fallback === 'ollama');
+}
+
+async function refreshKeys() {
+  readForm();
+  try { const v = await validate(false); wiz.creds = v.credentials || []; renderKeys(); showFieldErrors(v.errors); }
+  catch (err) { setStatus(err.message, true); }
+}
+
+async function testProvider(provider, key, out, btn) {
+  if (wiz.state && wiz.state.mock) { out.textContent = 'off in the mock sandbox (no network calls)'; return; }
+  out.className = 'muted'; out.replaceChildren(el('span', { class: 'spin' }), ' testing...'); if (btn) btn.disabled = true;
+  try {
+    const body = { provider };
+    if (provider === 'ollama') body.ollama_base_url = $('w-ollama-url').value.trim(); else if (key) body.api_key = key;
+    const r = await api('/v1/setup/providers/test', body);
+    out.className = r.ok ? 'ok' : 'bad';
+    out.textContent = r.ok ? 'Connected' + (r.models !== null ? ', ' + r.models + ' models' : '') + ' (' + r.detail + ')' : 'Failed: ' + r.detail;
+  } catch (err) { out.className = 'bad'; out.textContent = err.message; }
+  finally { if (btn) btn.disabled = false; }
+}
+
+function renderReview(v) {
+  const d = wiz.draft;
+  const rows = { 'Setup mode': d.mode };
+  if (d.mode === 'sandbox') {
+    rows['Sandbox folder'] = v.sandbox_path || '';
+    rows['After saving'] = 'the Studio restarts in mock mode on synthetic reels; your real setup is unchanged';
+  } else {
+    rows['Config file'] = v.config_path; rows['Keys file'] = v.env_path;
+    rows['Storage'] = { library: 'Knowledge Library only', obsidian: 'Obsidian vault + library', markdown: 'Markdown folder + library', custom: 'Custom location' }[d.storage.kind];
+    rows['Writes notes and items'] = d.providers.synthesis + (d.providers.fallback !== 'none' ? ' (fallback ' + d.providers.fallback + ')' : '');
+    rows['Audio transcription'] = d.providers.whisper; rows['Frame reading'] = d.providers.vision ? 'Gemini' : 'off';
+    rows['Integrations'] = [d.integrations.studio_write_api && 'Studio changes', d.integrations.mcp_write_tools && 'MCP write tools',
+      d.integrations.obsidian_backlinks && 'backlinks', d.telegram && 'Telegram'].filter(Boolean).join(', ') || 'none';
+  }
+  const parts = [el('div', { class: 'w-review' }, el('dl', {}, Object.entries(rows).flatMap(([k, val]) => [el('dt', {}, k), el('dd', {}, val)])))];
+  if (v.credentials && v.credentials.length) {
+    parts.push(el('h4', {}, 'Keys'), table(['Key', 'Needed', 'Status'], v.credentials.map((c) => [c.key, c.required ? 'required' : 'optional', c.set ? 'set' : 'not set'])));
+  }
+  for (const w of v.warnings || []) parts.push(el('p', { class: 'hint' }, w));
+  if (v.config_preview) parts.push(el('details', {}, el('summary', {}, 'config.yaml that will be saved (no secrets)'), el('pre', {}, v.config_preview)));
+  $('w-review').replaceChildren(...parts);
+  $('w-overwrite-wrap').hidden = !(d.mode !== 'sandbox' && wiz.state && wiz.state.config_exists);
+  $('w-save').disabled = !v.ok || !(wiz.state && wiz.state.can_save) || wiz.saving;
+  $('w-save-note').textContent = !(wiz.state && wiz.state.can_save) ? 'Saving is disabled here (see the note above).' : '';
+}
+
+async function goTo(step) {
+  wiz.step = step; persistDraft(); renderSteps();
+  if (step === 2) runDiagnostics();
+  if (step === 4) refreshKeys();
+  if (step === 6) {
+    $('w-report').replaceChildren(); $('w-review').replaceChildren(el('span', { class: 'spin' }), ' Validating...');
+    try { renderReview(await validate(true)); } catch (err) { $('w-review').replaceChildren(el('p', { class: 'hint' }, err.message)); }
+  }
+}
+
+async function next() {
+  readForm(); persistDraft();
+  let target = wiz.step + 1;
+  while (skipped(target)) target++;
+  if (wiz.step === 3 || wiz.step === 4 || wiz.step === 5) {
+    $('w-nav-note').replaceChildren(el('span', { class: 'spin' }), ' checking...');
+    try {
+      const v = await validate(true);
+      const prefix = wiz.step === 3 ? (wiz.draft.mode === 'sandbox' ? 'sandbox_path' : 'storage.') : wiz.step === 4 ? 'providers.|secrets.groq|secrets.gemini' : 'secrets.telegram';
+      const mine = (v.errors || []).filter((e) => prefix.split('|').some((p) => e.field.startsWith(p)));
+      const other = showFieldErrors(mine);
+      $('w-nav-note').textContent = other.join('; ');
+      if (mine.length) return;
+    } catch (err) { $('w-nav-note').textContent = err.message; return; }
+    $('w-nav-note').textContent = '';
+  }
+  goTo(Math.min(target, 6));
+}
+
+function back() {
+  let target = wiz.step - 1;
+  while (target > 1 && skipped(target)) target--;
+  goTo(Math.max(target, 1));
+}
+
+function report(kind, title, rows) {
+  return el('div', { class: 'result ' + kind }, el('strong', {}, title),
+    rows && rows.length ? el('ul', {}, rows.filter(Boolean).map((r) => el('li', {}, r))) : null);
+}
+
+async function waitForRestart(wantSetupMode) {
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      const res = await fetch('/health', { cache: 'no-store' });
+      if (res.ok) { const h = await res.json(); if ((h.setup_mode === true) === wantSetupMode) return true; }
+    } catch { /* restarting */ }
+  }
+  return false;
+}
+
+async function saveSetup() {
+  readForm();
+  wiz.saving = true; renderSteps(); $('w-save').disabled = true;
+  $('w-report').replaceChildren(el('p', {}, el('span', { class: 'spin' }), ' Saving...'));
+  let res;
+  try {
+    res = await api('/v1/setup/apply', { draft: payload(true), overwrite: $('w-overwrite').checked,
+      expected_config_sha256: wiz.state ? wiz.state.config_sha256 : null });
+  } catch (err) {
+    wiz.saving = false; renderSteps(); $('w-save').disabled = false;
+    const b = err.body || {};
+    if (b.reason === 'exists') { $('w-overwrite-wrap').hidden = false; $('w-overwrite').focus(); }
+    if (b.reason === 'changed') { wiz.state = await api('/v1/setup/state'); renderState(); }
+    const other = b.errors ? showFieldErrors(b.errors) : [];
+    $('w-report').replaceChildren(report('invalid', err.message, other.length ? other : (b.errors || []).map((e) => e.field + ': ' + e.message)));
+    return;
+  }
+  for (const n of document.querySelectorAll('#panel-setup input[type=password]')) n.value = '';
+  try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+  const done = [];
+  if (res.mode === 'sandbox') done.push('Sandbox ready at ' + res.sandbox_path + ' (' + res.seeded.enqueued + ' synthetic reels queued).');
+  else {
+    done.push(res.config_written ? 'Saved ' + res.state.config_path : 'Configuration unchanged (already saved).');
+    if (res.config_backup) done.push('Previous config backed up to ' + res.config_backup);
+    if (res.env.written) done.push('Keys saved to .env: ' + res.env.keys.join(', ') + (res.env.backup ? ' (previous .env backed up)' : ''));
+    for (const c of res.created) done.push('Created ' + c);
+  }
+  $('w-report').replaceChildren(report('enqueued', 'Setup saved', done));
+  if (res.reloading) {
+    $('w-report').append(el('p', {}, el('span', { class: 'spin' }), ' Restarting the Studio on the new settings...'));
+    const up = await waitForRestart(false);
+    if (!up) { $('w-report').append(report('invalid', 'The Studio did not come back. Check the terminal running reels-sync studio.')); wiz.saving = false; return; }
+  } else if (res.restart_required) {
+    $('w-report').append(report('duplicate', 'Restart the server to use the new settings.', ['Stop it with Ctrl+C and start reels-sync studio again.']));
+  }
+  if (res.mode !== 'sandbox') await runVerify();
+  wiz.saving = false; wiz.done = true;
+  const open = el('button', { type: 'button', class: 'primary' }, 'Open the Studio');
+  open.addEventListener('click', () => { location.hash = ''; location.reload(); });
+  $('w-report').append(el('div', { class: 'row' }, open));
+}
+
+async function runVerify() {
+  const slot = el('div', {}, el('span', { class: 'spin' }), ' Verifying: diagnostics and an offline sample run...');
+  $('w-report').append(slot);
+  try {
+    const v = await api('/v1/setup/verify', {});
+    const st = v.state;
+    const rows = ['Configuration: ' + st.status + (st.missing.length ? ' (missing ' + st.missing.map((m) => m.item).join(', ') + ')' : '')];
+    if (v.doctor) rows.push('Doctor: Python ' + (v.doctor.python.ok ? 'OK' : 'FAIL') + ', FFmpeg ' + (v.doctor.ffmpeg.ok ? 'found' : 'not found') +
+      ', API key for ' + v.doctor.api_keys.primary_provider + ' ' + (v.doctor.api_keys.ok ? 'set' : 'missing'));
+    if (v.sample) rows.push('Offline sample pipeline: ' + (v.sample.ok ? 'processed "' + v.sample.title + '" into ' + v.sample.items + ' knowledge items in ' + v.sample.ms + ' ms' : 'failed: ' + v.sample.detail));
+    slot.replaceChildren(report(v.ok ? 'enqueued' : 'duplicate', v.ok ? 'Everything checks out' : 'Saved, with items to finish', rows));
+  } catch (err) { slot.replaceChildren(report('invalid', 'Verification failed: ' + err.message)); }
+}
+
+async function loadSetup() {
+  try {
+    wiz.state = await api('/v1/setup/state');
+  } catch (err) { setStatus(err.message, true); return; }
+  if (!wiz.draft) {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { saved = null; }
+    wiz.draft = Object.assign(defaultDraft(), wiz.state.draft || {}, saved ? saved.draft : {});
+    for (const k of ['storage', 'providers', 'integrations']) wiz.draft[k] = Object.assign(defaultDraft()[k], (wiz.state.draft || {})[k] || {}, saved && saved.draft ? saved.draft[k] : {});
+    wiz.step = saved && saved.step && !wiz.done ? Math.min(Math.max(1, saved.step), 6) : 1;
+    if (saved) setStatus('Resumed your setup where you left it.');
+  }
+  fillForm(); renderState(); goTo(wiz.step);
+}
+
+function exitSetup() {
+  readForm(); persistDraft();
+  if (document.body.classList.contains('setup-only')) setStatus('Progress saved in this browser. Run reels-sync studio again to continue; keys you typed were not kept.');
+  else showPanel('diagnostics');
+}
+
+function bindSetup() {
+  $('w-next').addEventListener('click', next);
+  $('w-back').addEventListener('click', back);
+  $('w-save').addEventListener('click', saveSetup);
+  $('w-exit').addEventListener('click', exitSetup);
+  $('w-recheck').addEventListener('click', runDiagnostics);
+  for (const r of document.querySelectorAll('input[name=w-mode]')) r.addEventListener('change', () => { readForm(); persistDraft(); renderSteps(); });
+  for (const r of document.querySelectorAll('input[name=w-storage]')) r.addEventListener('change', () => { readForm(); persistDraft(); renderStorageFields(); });
+  for (const id of ['w-lib', 'w-notes']) $(id).addEventListener('input', (ev) => {
+    ev.target.classList.remove('invalid');
+    const slot = ev.target.parentElement.querySelector('.w-err'); if (slot) slot.textContent = '';
+    readForm(); renderStorageFields();
+  });
+  for (const id of ['w-syn', 'w-fallback', 'w-whisper', 'w-vision']) $(id).addEventListener('change', () => { refreshKeys(); persistDraft(); });
+  $('w-tg').addEventListener('change', () => { readForm(); renderIntegrations(); persistDraft(); });
+  $('panel-setup').querySelector('[data-test="ollama"]').addEventListener('click', (ev) =>
+    testProvider('ollama', null, $('panel-setup').querySelector('[data-test-out="ollama"]'), ev.target));
+  for (const id of ['w-writeapi', 'w-mcpwrite', 'w-backlinks', 'w-libdb', 'w-sandbox', 'w-ollama-url', 'w-ollama-model']) $(id).addEventListener('change', () => { readForm(); persistDraft(); });
+}
+
+// First call after the token is known: a server without a usable config runs only the wizard.
+async function bootstrap() {
+  try {
+    const st = await api('/v1/setup/state');
+    wiz.state = st;
+    if (st.setup_mode) {
+      document.body.classList.add('setup-only');
+      $('mode').textContent = 'setup';
+      showPanel('setup');
+      return;
+    }
+    const banner = $('setup-banner');
+    if (st.status !== 'complete' && !st.mock) {
+      const link = el('button', { type: 'button' }, 'Open the setup wizard');
+      link.addEventListener('click', () => showPanel('setup'));
+      banner.replaceChildren('Setup is ' + st.status + ': ' + (st.missing.map((m) => m.item).join(', ') || st.config_error || '') + ' ', link);
+      banner.hidden = false;
+    } else banner.hidden = true;
+  } catch (err) {
+    setStatus(err.message, true);
+    return;
+  }
+  showPanel(currentPanel);
+}
+
+const PANELS = { setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   currentPanel = name;
@@ -759,7 +1176,7 @@ function init() {
     const t = $('token').value.trim();
     if (t) sessionStorage.setItem(TOKEN_KEY, t);
     $('token').value = '';
-    PANELS[currentPanel]();
+    bootstrap();
   });
   $('forget').addEventListener('click', () => { sessionStorage.removeItem(TOKEN_KEY); setStatus('Token forgotten.'); });
   $('refresh').addEventListener('click', loadDiagnostics);
@@ -813,7 +1230,11 @@ function init() {
   $('s-probe').addEventListener('submit', runProbe);
   $('s-gate').addEventListener('click', runGate);
   applyWriteApi(false);
-  if (sessionStorage.getItem(TOKEN_KEY)) loadDiagnostics(); else setStatus('Paste the API token that reels-sync serve printed.');
+  bindSetup();
+  // reels-sync studio prints the page URL with #token=...; the fragment never reaches the server or its logs.
+  const m = location.hash.match(/^#token=([A-Za-z0-9_\-.~]{8,256})$/);
+  if (m) { sessionStorage.setItem(TOKEN_KEY, m[1]); history.replaceState(null, '', location.pathname); }
+  if (sessionStorage.getItem(TOKEN_KEY)) bootstrap(); else setStatus('Paste the API token that reels-sync studio printed.');
 }
 
 init();
