@@ -18,9 +18,9 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
-from ..core.knowledge import KnowledgeResult, ValidatedItem, entity_id
+from ..core.knowledge import ItemKind, KnowledgeResult, ValidatedItem, entity_id
 from ..core.models import SynthesisMetrics
 from ..core.text import normalize_for_id
 from .store import LibraryError, LibraryStore, _now, index_item
@@ -29,6 +29,18 @@ PINNED = ("accepted", "edited", "rejected")
 OVERLAP_THRESHOLD = 0.5
 ReviewAction = Literal["accept", "reject", "edit", "restore"]
 _EDITABLE = ("title", "statement", "details", "kind", "tags")
+_KINDS = frozenset(get_args(ItemKind))
+_MAX_TEXT = {"title": 300, "statement": 2000, "details": 4000}
+MAX_TAGS = 20
+
+
+class StaleItem(LibraryError):
+    """A review was based on an item version that has changed since it was read (optimistic concurrency, Studio S5)."""
+
+    def __init__(self, item_id: str, revision: str, updated_at: str):
+        super().__init__(f"item {item_id} changed since it was read (now revision {revision}, updated {updated_at})")
+        self.revision = revision
+        self.updated_at = updated_at
 _ITEM_COLS = (
     "item_id", "source_id", "run_id", "contract_version", "kind", "assertion", "title", "statement", "details",
     "confidence", "review_status", "lifecycle", "superseded_by", "created_at", "updated_at",
@@ -171,18 +183,68 @@ def _overrides(conn: sqlite3.Connection, item_id: str) -> dict[str, Any]:
     return out
 
 
-def review_item(store: LibraryStore, item_id: str, action: ReviewAction, edits: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Apply a user review. ``edit`` stores overrides (applied on read); ``restore`` clears them."""
+def _revision(state: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+def item_revision(conn: sqlite3.Connection, item_id: str) -> str:
+    """A short hash of the item row and its overrides. Any review or reprocess that changes the item changes it."""
+    return _revision({**_row(conn, item_id), "overrides": _overrides(conn, item_id)})
+
+
+def _validate_edits(edits: dict[str, Any]) -> None:
+    for field in ("title", "statement", "details"):
+        if field not in edits:
+            continue
+        value = edits[field]
+        if field == "details" and value is None:
+            continue
+        if not isinstance(value, str) or (field != "details" and not value.strip()):
+            raise ValueError(f"'{field}' must be a non-empty string" if field != "details" else "'details' must be a string or null")
+        if len(value) > _MAX_TEXT[field]:
+            raise ValueError(f"'{field}' is longer than {_MAX_TEXT[field]} characters")
+    if "kind" in edits and edits["kind"] not in _KINDS:
+        raise ValueError(f"'kind' must be one of {', '.join(sorted(_KINDS))}")
+    if "tags" in edits:
+        tags = edits["tags"]
+        if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags) or len(tags) > MAX_TAGS:
+            raise ValueError(f"'tags' must be a list of at most {MAX_TAGS} non-empty strings")
+
+
+def review_item(
+    store: LibraryStore,
+    item_id: str,
+    action: ReviewAction,
+    edits: dict[str, Any] | None = None,
+    *,
+    expected_revision: str | None = None,
+    expected_updated_at: str | None = None,
+) -> dict[str, Any]:
+    """Apply a user review. ``edit`` stores overrides (applied on read); ``restore`` clears them.
+
+    With ``expected_revision`` (or ``expected_updated_at``) the review is refused with :class:`StaleItem` when the item
+    changed after the caller read it, so two tabs or a reprocess in between never get silently overwritten.
+    """
     edits = edits or {}
+    if action not in ("accept", "reject", "edit", "restore"):
+        raise ValueError(f"unknown action {action!r}; expected accept, reject, edit or restore")
     unknown = set(edits) - set(_EDITABLE)
     if unknown:
         raise ValueError(f"cannot edit {sorted(unknown)}; editable fields: {', '.join(_EDITABLE)}")
     if action != "edit" and edits:
         raise ValueError("edits are only allowed with action 'edit'")
+    if action == "edit" and not edits:
+        raise ValueError("action 'edit' needs at least one field to change")
+    _validate_edits(edits)
     status = {"accept": "accepted", "reject": "rejected", "edit": "edited", "restore": "unreviewed"}[action]
     now = _now()
     with store.transaction() as conn:
         before = {**_row(conn, item_id), "overrides": _overrides(conn, item_id)}
+        current = _revision(before)
+        if (expected_revision is not None and expected_revision != current) or (
+            expected_updated_at is not None and expected_updated_at != before["updated_at"]
+        ):
+            raise StaleItem(item_id, current, before["updated_at"])
         if action == "edit":
             merged = {**before["overrides"], **edits}
             conn.execute(
@@ -206,7 +268,27 @@ def review_item(store: LibraryStore, item_id: str, action: ReviewAction, edits: 
             "VALUES (?, 'item', ?, ?, ?, ?, ?, 'user', ?)",
             (review_id, item_id, before["source_id"], action, json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True), now),
         )
+        after["revision"] = _revision(after)
     return after
+
+
+def reviews_for(store: LibraryStore, item_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    """The item's review history, newest first, with the before and after state of each action."""
+    with closing(store._connect()) as conn:
+        rows = conn.execute(
+            "SELECT review_id, action, actor, before_json, after_json, created_at FROM reviews "
+            "WHERE target_type='item' AND target_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (item_id, max(1, limit)),
+        ).fetchall()
+    return [
+        {"review_id": r[0], "action": r[1], "actor": r[2], "before": json.loads(r[3]) if r[3] else None,
+         "after": json.loads(r[4]) if r[4] else None, "created_at": r[5]}
+        for r in rows
+    ]
+
+
+def _row_only(item: dict[str, Any]) -> dict[str, Any]:
+    return {k: item[k] for k in _ITEM_COLS}
 
 
 def _deep_link(platform: str, native_id: str, url: str | None, start_ms: int | None) -> str | None:
@@ -237,6 +319,8 @@ def items_for(store: LibraryStore, source_id: str, *, include_inactive: bool = F
                     "WHERE ie.item_id=? ORDER BY e.canonical_name", (iid,))
             ]
             overrides = _overrides(conn, iid)
+            item["revision"] = _revision({**_row_only(item), "overrides": overrides})
+            item["original"] = {k: item[k] for k in ("title", "statement", "details", "kind", "tags")}
             item.update(overrides)
             item["edited_fields"] = sorted(overrides)
             item["citations"] = [
@@ -261,4 +345,7 @@ def rejections_for_run(store: LibraryStore, run_id: str) -> list[dict[str, Any]]
         ]
 
 
-__all__ = ["OVERLAP_THRESHOLD", "PINNED", "items_for", "record_knowledge", "rejections_for_run", "review_item"]
+__all__ = [
+    "MAX_TAGS", "OVERLAP_THRESHOLD", "PINNED", "StaleItem", "item_revision", "items_for", "record_knowledge",
+    "rejections_for_run", "review_item", "reviews_for",
+]

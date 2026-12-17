@@ -11,7 +11,7 @@ from contextlib import closing
 from typing import Any
 
 from ..core.utils import lease_token_fingerprint, redact_secrets
-from .items import _deep_link, items_for, rejections_for_run
+from .items import _deep_link, items_for, rejections_for_run, reviews_for
 from .search import search
 from .store import LibraryStore
 
@@ -77,6 +77,65 @@ def get_item(store: LibraryStore, item_id: str) -> dict[str, Any] | None:
         if item["item_id"] == item_id:
             return _wrap(item=item)
     return None
+
+
+# Knowledge Review (Studio S5).
+REVIEW_STATUSES = ("unreviewed", "accepted", "edited", "rejected")
+LIFECYCLES = ("active", "superseded", "needs_review")
+
+
+def list_items(store: LibraryStore, *, review_status: str | None = None, lifecycle: str | None = None,
+               source_id: str | None = None, limit: int | None = 50, offset: int = 0) -> dict[str, Any]:
+    """Items for review with overrides applied, newest change first, plus counts per review status and lifecycle.
+
+    Raises ``ValueError`` for an unknown filter value.
+    """
+    if review_status and review_status not in REVIEW_STATUSES:
+        raise ValueError(f"unknown review_status {review_status!r}; expected one of {', '.join(REVIEW_STATUSES)}")
+    if lifecycle and lifecycle not in LIFECYCLES:
+        raise ValueError(f"unknown lifecycle {lifecycle!r}; expected one of {', '.join(LIFECYCLES)}")
+    empty = {"by_review_status": dict.fromkeys(REVIEW_STATUSES, 0), "by_lifecycle": dict.fromkeys(LIFECYCLES, 0)}
+    if not store.exists():
+        return _wrap(count=0, total=0, offset=0, items=[], **empty)
+    lim, off = _clamp(limit, 50), max(0, int(offset))
+    where, args = [], []
+    for col, val in (("k.review_status", review_status), ("k.lifecycle", lifecycle), ("k.source_id", source_id)):
+        if val:
+            where.append(f"{col} = ?")
+            args.append(val)
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    with closing(store._connect()) as conn:
+        total = int(conn.execute(f"SELECT COUNT(*) FROM knowledge_items k{clause}", args).fetchone()[0])
+        by_status = {**empty["by_review_status"], **dict(conn.execute(
+            "SELECT review_status, COUNT(*) FROM knowledge_items GROUP BY review_status").fetchall())}
+        by_life = {**empty["by_lifecycle"], **dict(conn.execute(
+            "SELECT lifecycle, COUNT(*) FROM knowledge_items GROUP BY lifecycle").fetchall())}
+        rows = conn.execute(
+            "SELECT k.item_id, k.source_id, k.kind, k.assertion, COALESCE(o.title, k.title), COALESCE(o.statement, k.statement), "
+            "COALESCE(o.kind, k.kind), k.confidence, k.review_status, k.lifecycle, k.superseded_by, k.updated_at, "
+            "s.title, s.platform, (o.item_id IS NOT NULL), "
+            "(SELECT COUNT(*) FROM item_evidence ie WHERE ie.item_id = k.item_id) "
+            f"FROM knowledge_items k JOIN sources s ON s.source_id = k.source_id LEFT JOIN item_overrides o ON o.item_id = k.item_id"
+            f"{clause} ORDER BY k.updated_at DESC, k.item_id LIMIT ? OFFSET ?",
+            (*args, lim, off),
+        ).fetchall()
+    items = [
+        {"item_id": r[0], "source_id": r[1], "original_kind": r[2], "assertion": r[3], "title": r[4], "statement": r[5],
+         "kind": r[6], "confidence": r[7], "review_status": r[8], "lifecycle": r[9], "superseded_by": r[10],
+         "updated_at": r[11], "source_title": r[12], "platform": r[13], "edited": bool(r[14]), "citation_count": int(r[15])}
+        for r in rows
+    ]
+    return _wrap(count=len(items), total=total, offset=off, items=items, by_review_status=by_status, by_lifecycle=by_life)
+
+
+def item_reviews(store: LibraryStore, item_id: str, *, limit: int | None = 100) -> dict[str, Any] | None:
+    if not store.exists():
+        return None
+    with closing(store._connect()) as conn:
+        if conn.execute("SELECT 1 FROM knowledge_items WHERE item_id = ?", (item_id,)).fetchone() is None:
+            return None
+    reviews = reviews_for(store, item_id, limit=_clamp(limit, 100))
+    return _wrap(item_id=item_id, count=len(reviews), reviews=reviews)
 
 
 # Runs and evidence tracing (Studio S2). The run's lease token is a fencing secret: only its fingerprint is returned.
@@ -195,4 +254,7 @@ def get_evidence(store: LibraryStore, evidence_id: str) -> dict[str, Any] | None
     return _wrap(evidence=ev, source=source, captures=captures, artifacts=artifacts, run=run, cited_by=cited_by)
 
 
-__all__ = ["API_VERSION", "get_evidence", "get_item", "get_run", "get_source", "list_runs", "list_sources", "search_library"]
+__all__ = [
+    "API_VERSION", "LIFECYCLES", "REVIEW_STATUSES", "get_evidence", "get_item", "get_run", "get_source", "item_reviews", "list_items",
+    "list_runs", "list_sources", "search_library",
+]

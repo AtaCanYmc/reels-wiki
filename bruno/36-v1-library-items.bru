@@ -1,0 +1,26 @@
+meta {
+  name: v1 Library items for review
+  type: http
+  seq: 36
+}
+
+get {
+  url: {{baseUrl}}/v1/library/items?review_status=unreviewed&limit=5
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("lists items with counts per review status and lifecycle", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.api_version).to.equal(1);
+    expect(body.items).to.be.an("array");
+    expect(body.by_review_status).to.have.property("unreviewed");
+    expect(body.by_lifecycle).to.have.property("needs_review");
+  });
+}

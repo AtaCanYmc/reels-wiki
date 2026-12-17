@@ -79,3 +79,9 @@ input.narrow { width: 90px; }
 .result.enqueued { border-left-color: var(--ok); }
 .result.duplicate { border-left-color: var(--warn); }
 .result.invalid { border-left-color: var(--bad); }
+label.stack { display: flex; flex-direction: column; gap: 4px; width: 100%; color: var(--muted); }
+textarea { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); width: 100%; }
+.compare { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.compare > div { padding: 6px 10px; border-bottom: 1px solid var(--line); word-break: break-word; }
+.compare .h { color: var(--muted); font-weight: 600; }
+.compare .changed { background: color-mix(in srgb, var(--warn) 12%, transparent); }

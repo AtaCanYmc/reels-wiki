@@ -1,0 +1,29 @@
+meta {
+  name: v1 Review unknown item
+  type: http
+  seq: 37
+}
+
+post {
+  url: {{baseUrl}}/v1/library/items/ki_unknown/review
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "action": "accept",
+    "expected_revision": "0000000000000000"
+  }
+}
+
+tests {
+  test("refuses: 404 for an unknown item, or 403 when the write API is off", function () {
+    expect([403, 404]).to.include(res.getStatus());
+    expect(res.getBody().api_version).to.equal(1);
+  });
+}

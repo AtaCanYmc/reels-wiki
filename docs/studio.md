@@ -40,7 +40,8 @@ Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. Th
 | Evidence Inspector | Available | `/v1/library/sources/<id>/runs`, `/v1/library/runs/<id>`, `/v1/library/evidence/<id>` |
 | Capture Playground | Available (writes need `http.write_api`) | `POST /v1/captures` |
 | Processing Lab | Available (writes need `http.write_api`) | `POST /v1/tasks`, `GET /v1/tasks*` |
-| Knowledge Review, Search Workbench | Planned | |
+| Knowledge Review | Available (reviews need `http.write_api`) | `GET /v1/library/items*`, `POST /v1/library/items/<id>/review` |
+| Search Workbench | Planned | |
 
 ### System Diagnostics
 
@@ -61,6 +62,12 @@ Starts `process` (limit, include failed jobs, re-extract) or `reprocess` (one sh
 ### Requeue
 
 In the Queue Inspector a `failed` or `dead_letter` job has a Requeue button. It moves the job back to `pending` in one transaction, and only if no live lease holds the job and its lease epoch still equals the epoch the page showed, so a requeue based on a stale view never races a worker. Attempts are kept, so repeated failures stay visible, unless "Reset attempts" is ticked. Each requeue writes a `requeued` event.
+
+### Knowledge Review
+
+Lists knowledge items by review status (unreviewed, accepted, edited, rejected) and lifecycle (active, needs review, superseded). An item shows its original fields, as the model wrote them, beside the current ones, with edited fields marked; its citations, each with a Trace button that opens the segment in the Evidence Inspector; and its full review history with what each action changed. Accept, Reject, Edit (title, statement, details, kind, tags) and Restore original call the same `review_item()` as the library: edits are stored as overrides, the item keeps its id (D2) and its citations, and a reprocess never overwrites a reviewed item.
+
+Every review sends the item's `revision`, a short hash of the item and its overrides as the page read them. If the item changed in between (another tab, a reprocess), the review is refused with 409 and the page reloads the item. Items exist only with `synthesis.contract: knowledge`.
 
 ### Evidence Inspector
 
@@ -84,10 +91,13 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `GET /v1/library/sources/<source_id>/runs` | Processing runs of a source, newest first, with counts of artifacts, evidence, items and rejections |
 | `GET /v1/library/runs/<run_id>` | One run with its stages, usage, artifacts, items, child runs and rejections |
 | `GET /v1/library/evidence/<evidence_id>` | One segment traced to its source, captures, artifacts, run and citing items |
+| `GET /v1/library/items?review_status=&lifecycle=&source_id=&limit=&offset=` | Items with overrides applied, newest change first, plus counts per review status and lifecycle |
+| `GET /v1/library/items/<item_id>/reviews` | The item's review history, newest first, with the state before and after each action |
 | `GET /v1/tasks` | Background tasks, newest first, the running task id and whether `http.write_api` is on |
 | `GET /v1/tasks/<task_id>?since=` | One task with its progress events (from index `since`) and, when done, its result |
 | `POST /v1/captures {url, dry_run}` | Write. `enqueued`, `duplicate` or `invalid` (400); `dry_run: true` writes nothing |
 | `POST /v1/tasks {kind, ...}` | Write. `kind: process` with `limit`, `retry_failed`, `force`; or `kind: reprocess` with `shortcode` or `all: true`. 202 with the task; 409 while another runs |
+| `POST /v1/library/items/<item_id>/review {action, edits, expected_revision}` | Write. `action` is `accept`, `reject`, `edit` (with `edits`) or `restore`; `expected_updated_at` is accepted instead of `expected_revision`. 200 with the item; 409 with `reason: stale` and the current `revision` |
 | `POST /v1/queue/jobs/<shortcode>/requeue {expected_epoch, reset_attempts}` | Write. 200 with the job; 409 with `reason` `lease_live`, `stale_epoch` or `not_requeueable`; 404 for an unknown job |
 
 ### Write routes
