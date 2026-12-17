@@ -13,7 +13,9 @@ from reels_wiki.interfaces import cli
 
 
 def _fake_cfg(tmp_path: Path) -> SimpleNamespace:
-    return SimpleNamespace(vault_path=tmp_path, config_path=None)
+    return SimpleNamespace(
+        vault_path=tmp_path, library_root=tmp_path, has_vault=True, config_path=None, require_vault=lambda _what: tmp_path
+    )
 
 
 def test_cli_ingest_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -140,6 +142,8 @@ def test_cli_rich_human_ui_outputs(
 ) -> None:
     cfg = SimpleNamespace(
         vault_path=tmp_path,
+        library_root=tmp_path,
+        require_vault=lambda _what: tmp_path,
         config_path=None,
         extraction=SimpleNamespace(ffmpeg_path="ffmpeg", cookies_from_browser="chrome", cookies_file=None),
         synthesis=SimpleNamespace(provider="groq", fallback_provider=None),

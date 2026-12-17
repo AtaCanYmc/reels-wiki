@@ -1,0 +1,15 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.000 --> 00:00:02.500
+<c>Cache stampedes hit</c> hot keys.
+
+00:00:02.500 --> 00:00:05.120
+Add jitter to the TTL.
+
+00:00:05.120 --> 00:00:06.000
+Add jitter to the TTL.
+
+01:00:07.250 --> 01:00:09.900
+Then lock per key.

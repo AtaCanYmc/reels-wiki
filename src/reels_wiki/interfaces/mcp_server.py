@@ -39,7 +39,7 @@ def create_mcp_server(default_cfg: Config | None = None) -> Any:
     ) -> dict[str, Any]:
         """Enqueue an Instagram Reel/post URL into the Obsidian vault queue with shortcode deduplication."""
         cfg = _resolve_cfg(vault_path)
-        return enqueue(url=url, source=source, vault=cfg.vault_path, force=force)
+        return enqueue(url=url, source=source, vault=cfg.library_root, force=force)
 
     @mcp.tool()
     def import_ig_export(
@@ -52,7 +52,7 @@ def create_mcp_server(default_cfg: Config | None = None) -> Any:
         cfg = _resolve_cfg(vault_path)
         return _import_ig_export(
             Path(export_path).expanduser(),
-            vault=cfg.vault_path,
+            vault=cfg.library_root,
             force=force,
             include_posts=not reels_only,
         )
@@ -79,7 +79,7 @@ def create_mcp_server(default_cfg: Config | None = None) -> Any:
     def get_queue_stats(vault_path: str | None = None) -> dict[str, Any]:
         """Return queue counts, index status breakdown, and raw artifact counts for the vault."""
         cfg = _resolve_cfg(vault_path)
-        return queue_stats(vault=cfg.vault_path)
+        return queue_stats(vault=cfg.library_root)
 
     @mcp.tool()
     def reprocess_reel(

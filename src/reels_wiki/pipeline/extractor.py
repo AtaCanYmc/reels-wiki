@@ -14,9 +14,10 @@ from typing import Any
 import httpx
 
 from ..core.config import Config, ConfigError, ExtractionConfig
-from ..core.models import RawReelArtifact
+from ..core.egress import safe_get
+from ..core.models import EvidenceSegment, RawReelArtifact
 from ..core.utils import atomic_write_text
-from ..knowledge.evidence import fuse_evidence
+from ..knowledge.evidence import fuse_evidence, parse_vtt_segments
 from ..prompts import render_prompt
 
 GROQ_MAX_BYTES = 24 * 1024 * 1024
@@ -132,7 +133,8 @@ def subtitle_to_text(raw: str) -> str:
     return " ".join(lines)
 
 
-def _fetch_subtitles(info: dict[str, Any]) -> str:
+def _fetch_subtitle_raw(info: dict[str, Any]) -> tuple[str, str | None]:
+    """Return ``(raw VTT/SRT text, language)`` of the first usable subtitle track, or ``("", None)``."""
     pools = [info.get("subtitles") or {}, info.get("automatic_captions") or {}]
     for pool in pools:
         langs = [lang for lang in ("tr", "en") if lang in pool] + [lang for lang in pool if lang not in ("tr", "en")]
@@ -140,12 +142,16 @@ def _fetch_subtitles(info: dict[str, Any]) -> str:
             for fmt in pool[lang]:
                 if fmt.get("ext") in ("vtt", "srt") and fmt.get("url"):
                     try:
-                        resp = httpx.get(fmt["url"], timeout=20, follow_redirects=True)
-                        resp.raise_for_status()
-                        return subtitle_to_text(resp.text)
+                        raw = safe_get(fmt["url"], timeout=20, max_bytes=5 * 1024 * 1024)
+                        return raw.decode("utf-8", errors="replace"), lang
                     except httpx.HTTPError:
                         continue
-    return ""
+    return "", None
+
+
+def _fetch_subtitles(info: dict[str, Any]) -> str:
+    raw, _lang = _fetch_subtitle_raw(info)
+    return subtitle_to_text(raw) if raw else ""
 
 
 # ---------------------------------------------------------------------- ffmpeg
@@ -196,7 +202,33 @@ def _probe_duration(video: Path, ffmpeg: str) -> float | None:
 
 
 # ---------------------------------------------------------------------- transcription
-def _transcribe_groq(path: Path, cfg: ExtractionConfig, api_key: str) -> str:
+TimedText = tuple[int, int, str]  # (start_ms, end_ms, text)
+
+
+def _seconds_to_ms(value: Any) -> int | None:
+    try:
+        return max(int(round(float(value) * 1000)), 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _segment_field(seg: Any, name: str) -> Any:
+    return seg.get(name) if isinstance(seg, dict) else getattr(seg, name, None)
+
+
+def _timed_segments(raw_segments: Any) -> list[TimedText]:
+    """Normalize Whisper-style segments (objects or dicts with start/end in seconds) to milliseconds."""
+    out: list[TimedText] = []
+    for seg in raw_segments or []:
+        text = str(_segment_field(seg, "text") or "").strip()
+        start = _seconds_to_ms(_segment_field(seg, "start"))
+        end = _seconds_to_ms(_segment_field(seg, "end"))
+        if text and start is not None and end is not None and end >= start:
+            out.append((start, end, text))
+    return out
+
+
+def _transcribe_groq(path: Path, cfg: ExtractionConfig, api_key: str, *, timed: bool = False) -> tuple[str, list[TimedText]]:
     try:
         from groq import Groq
     except ImportError as exc:
@@ -205,16 +237,19 @@ def _transcribe_groq(path: Path, cfg: ExtractionConfig, api_key: str) -> str:
     kwargs: dict[str, Any] = {
         "file": (path.name, path.read_bytes()),
         "model": cfg.groq_whisper_model,
-        "response_format": "json",
+        # verbose_json adds segment start/end times; plain json (the default) returns text only.
+        "response_format": "verbose_json" if timed else "json",
         "temperature": 0.0,
     }
     if cfg.whisper_language:
         kwargs["language"] = cfg.whisper_language
     resp = Groq(api_key=api_key).audio.transcriptions.create(**kwargs)
-    return (getattr(resp, "text", None) or (resp if isinstance(resp, str) else "")).strip()
+    text = (getattr(resp, "text", None) or (resp if isinstance(resp, str) else "")).strip()
+    segments = _timed_segments(_segment_field(resp, "segments")) if timed and not isinstance(resp, str) else []
+    return text, segments
 
 
-def _transcribe_local(path: Path, cfg: ExtractionConfig) -> str:
+def _transcribe_local(path: Path, cfg: ExtractionConfig, *, timed: bool = False) -> tuple[str, list[TimedText]]:
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -223,17 +258,21 @@ def _transcribe_local(path: Path, cfg: ExtractionConfig) -> str:
     if model is None:
         model = _LOCAL_MODELS[cfg.local_whisper_model] = WhisperModel(cfg.local_whisper_model, device="auto", compute_type="int8")
     segments, _info = model.transcribe(str(path), language=cfg.whisper_language, vad_filter=True)
-    return " ".join(seg.text.strip() for seg in segments).strip()
+    segs = list(segments)  # faster-whisper yields lazily; keep them so the times survive
+    text = " ".join(seg.text.strip() for seg in segs).strip()
+    return text, (_timed_segments(segs) if timed else [])
 
 
-def _transcribe(url: str, tmp: Path, cfg: Config) -> tuple[str, str]:
+def _transcribe(url: str, tmp: Path, cfg: Config) -> tuple[str, str, list[TimedText]]:
     ecfg = cfg.extraction
     audio = _download(url, tmp, "bestaudio[ext=m4a]/bestaudio/best", ecfg)
     if ecfg.whisper_provider == "groq":
         if audio.stat().st_size > GROQ_MAX_BYTES:
             audio = _compress_audio(audio, tmp, ecfg)
-        return _transcribe_groq(audio, ecfg, cfg.require_key("groq")), "groq"
-    return _transcribe_local(audio, ecfg), "faster-whisper"
+        text, segs = _transcribe_groq(audio, ecfg, cfg.require_key("groq"), timed=ecfg.timed_segments)
+        return text, "groq", segs
+    text, segs = _transcribe_local(audio, ecfg, timed=ecfg.timed_segments)
+    return text, "faster-whisper", segs
 
 
 # ---------------------------------------------------------------------- vision
@@ -259,11 +298,10 @@ def _download_images(image_urls: list[str], outdir: Path) -> list[Path]:
     frames: list[Path] = []
     for i, img_url in enumerate(image_urls):
         try:
-            resp = httpx.get(img_url, timeout=20, follow_redirects=True)
-            resp.raise_for_status()
-            if resp.content:
+            content = safe_get(img_url, timeout=20)
+            if content:
                 out = outdir / f"slide_{i:02d}.jpg"
-                out.write_bytes(resp.content)
+                out.write_bytes(content)
                 frames.append(out)
         except httpx.HTTPError:
             continue
@@ -339,7 +377,13 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         upload_date=info.get("upload_date"),
         steps_used=["metadata"],
     )
-    subs = _fetch_subtitles(info)
+    timed: list[EvidenceSegment] = []
+    if ecfg.timed_segments:
+        raw_subs, sub_lang = _fetch_subtitle_raw(info)
+        subs = subtitle_to_text(raw_subs) if raw_subs else ""
+        timed = parse_vtt_segments(raw_subs, language=sub_lang) if raw_subs else []
+    else:
+        subs = _fetch_subtitles(info)
     if subs:
         art.subtitles = subs
         art.transcript, art.transcript_source = subs, "subtitles"
@@ -364,10 +408,15 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     if want_audio:
         try:
             with tempfile.TemporaryDirectory(prefix="reels-audio-") as tmp:
-                text, source = _transcribe(url, Path(tmp), cfg)
+                text, source, whisper_segments = _transcribe(url, Path(tmp), cfg)
             if text:
                 art.transcript, art.transcript_source = text, source
                 art.steps_used.append(f"whisper:{source}")
+                timed = [
+                    EvidenceSegment(id=f"aud-{i:04d}", source_type="audio", start_ms=start, end_ms=end, text=seg_text,
+                                    language=ecfg.whisper_language)
+                    for i, (start, end, seg_text) in enumerate(whisper_segments, start=1)
+                ]
             else:
                 art.warnings.append("Whisper returned an empty transcript (silent or music-only audio?)")
         except Exception as exc:  # noqa: BLE001 - degrade gracefully, keep going to step 3
@@ -394,5 +443,18 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
         except Exception as exc:  # noqa: BLE001
             art.warnings.append(f"vision fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
 
+    if timed:
+        art.evidence = _evidence_with_timed_audio(art, timed)
     art.evidence = fuse_evidence(art)
     return art
+
+
+def _evidence_with_timed_audio(art: RawReelArtifact, timed: list[EvidenceSegment]) -> list[EvidenceSegment]:
+    """Caption and visual notes stay untimed; the transcript is replaced by its timed segments (EV-1)."""
+    out: list[EvidenceSegment] = []
+    if art.caption.strip():
+        out.append(EvidenceSegment(id="cap-0001", source_type="caption", text=art.caption.strip()))
+    out.extend(timed)
+    if art.visual_notes.strip():
+        out.append(EvidenceSegment(id="vis-0001", source_type="visual", text=art.visual_notes.strip()))
+    return out

@@ -134,7 +134,7 @@ def handle_update(
 
     lines: list[str] = []
     for url in urls:
-        res = enqueue(url=url, source="telegram", vault=cfg.vault_path)
+        res = enqueue(url=url, source="telegram", vault=cfg.library_root)
         code = res.get("shortcode", "?")
         if res.get("result") == "enqueued" or res.get("enqueued"):
             lines.append(f"Queued [{code}]: {res.get('url', url)}")

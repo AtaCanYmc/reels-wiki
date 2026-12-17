@@ -43,7 +43,7 @@ def test_extract_reel_short_caption_triggers_whisper(tmp_path: Path) -> None:
     with (
         patch("reels_wiki.pipeline.extractor._fetch_metadata", return_value=info),
         patch("reels_wiki.pipeline.extractor._fetch_subtitles", return_value=""),
-        patch("reels_wiki.pipeline.extractor._transcribe", return_value=(transcript, "groq")) as mock_transcribe,
+        patch("reels_wiki.pipeline.extractor._transcribe", return_value=(transcript, "groq", [])) as mock_transcribe,
         patch("reels_wiki.pipeline.extractor._vision_notes") as mock_vision,
     ):
         art = extract_reel("https://www.instagram.com/reel/DAbCdEfGhIj/", "DAbCdEfGhIj", _cfg(tmp_path))
@@ -61,7 +61,7 @@ def test_extract_reel_thin_caption_and_transcript_triggers_vision(tmp_path: Path
     with (
         patch("reels_wiki.pipeline.extractor._fetch_metadata", return_value=info),
         patch("reels_wiki.pipeline.extractor._fetch_subtitles", return_value=""),
-        patch("reels_wiki.pipeline.extractor._transcribe", return_value=("", "groq")) as mock_transcribe,
+        patch("reels_wiki.pipeline.extractor._transcribe", return_value=("", "groq", [])) as mock_transcribe,
         patch("reels_wiki.pipeline.extractor._vision_notes", return_value="On-screen CLI flags") as mock_vision,
     ):
         art = extract_reel("https://www.instagram.com/reel/DAbCdEfGhIj/", "DAbCdEfGhIj", _cfg(tmp_path))

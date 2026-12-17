@@ -14,9 +14,9 @@
 - Non-Python: `make check-site`, `make build-extension`, `make build-obsidian-plugin`; `cd bruno && bru run -r --env local`. `extension/` and `obsidian-plugin/` are versioned independently of the Python package (own release-please packages, `version.txt` + `manifest.json`, tags `extension-v*` / `obsidian-plugin-v*`); see `docs/compatibility.md`.
 
 ## Config and secrets
-- `load_config` reads YAML first match `--config`, `$REELS_WIKI_CONFIG`, `./config.yaml`, `~/.config/reels-wiki/config.yaml`; `vault_path` `--vault` > `$REELS_WIKI_VAULT` > YAML; vault must exist. `reels-sync init`.
+- `load_config` reads YAML first match `--config`, `$REELS_WIKI_CONFIG`, `./config.yaml`, `~/.config/reels-wiki/config.yaml`; `vault_path` `--vault` > `$REELS_WIKI_VAULT` > YAML; vault must exist. `library_path` (`$REELS_WIKI_LIBRARY`) holds queue/artifacts, defaults to the vault; with only `library_path`, `Config.has_vault` is False and note commands call `cfg.require_vault`. Queue/artifact code uses `cfg.library_root`, never `cfg.vault_path`. `reels-sync init`.
 - `Config` `extra="forbid"`, `schema_version: 1`; unknown YAML keys rejected. Secrets are not required in YAML; use `.env`/environment. `.env` loaded `find_dotenv(usecwd=True)`, `override=False`. `.env`, `.env.*`, `config.yaml` gitignored; `.env.example`/`config.example.yaml` templates. Never commit secrets.
-- Env keys `GROQ_API_KEY`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID`, `REELS_WIKI_CONFIG`, `REELS_WIKI_VAULT`. `GROQ_API_KEY` for Groq Whisper + synthesis; `GEMINI_API_KEY` for Gemini vision + synthesis. `synthesis.provider: ollama` + `extraction.whisper_provider: local` needs no cloud keys. `reels-sync --json` before subcommand.
+- Env keys `GROQ_API_KEY`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID`, `REELS_WIKI_CONFIG`, `REELS_WIKI_VAULT`, `REELS_WIKI_LIBRARY`. `GROQ_API_KEY` for Groq Whisper + synthesis; `GEMINI_API_KEY` for Gemini vision + synthesis. `synthesis.provider: ollama` + `extraction.whisper_provider: local` needs no cloud keys. `reels-sync --json` before subcommand.
 - `extraction.ffmpeg_path`, `delay_seconds`, `extraction.cookies_from_browser`/`cookies_file`, `synthesis.fallback_provider`, `synthesis.folder_prompts`; `template_path` optional.
 
 ## Pipeline / vault invariants

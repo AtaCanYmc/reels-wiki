@@ -83,7 +83,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] RW-204 Verify migration preserves latest job state, attempts, note paths and original history/archive; rollback, interrupted migration, corrupt input and repeat migration tests.
 - [ ] RW-205 Verify generated-block preservation, malformed/duplicate markers, legacy notes, frontmatter, symlink escape and concurrent external edits; add diff preview, revision backup and rollback where missing.
 - [ ] RW-206 Pair exact extension origins; scoped read/capture/process/admin credentials, rotation/revocation, safe token storage and no secret logging. Reject malformed Host/Origin; explicit insecure mode only for development.
-- [ ] RW-207 Add request deadlines, rate/concurrency limits, safe error payloads and resource caps; audit media/subtitle/image redirects, private-address access and DNS resolution; test SSRF and local path boundaries.
+- [ ] RW-207 Status: egress guard for subtitle and image URLs from remote metadata implemented and tested (`core/egress.py`, `tests/test_egress.py`): non-global addresses refused after DNS resolution and on every redirect hop, bodies size-capped. DNS rebinding between check and connect, request deadlines and rate limits still open. Add request deadlines, rate/concurrency limits, safe error payloads and resource caps; audit media/subtitle/image redirects, private-address access and DNS resolution; test SSRF and local path boundaries.
 - [ ] RW-208 Audit MCP tool permissions and destructive operations; default read-only where practical; ensure dashboard/extension/Obsidian auth interoperability.
 - [ ] RW-209 Verify embedding model/content fingerprint invalidation, dimension mismatch, deleted notes, FTS fallback and deterministic hybrid ranking; benchmark 1k/10k notes.
 
@@ -91,7 +91,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 
 ## M3 — Real evidence and extraction quality (P0)
 
-- [ ] RW-301 Connect VTT/SRT cue parser to actual extraction before flattening; preserve Whisper segment times and frame timestamps. Caption/legacy timestamps remain null when unknown.
+- [ ] RW-301 Status: subtitle cue times and Whisper/Groq segment times kept as timed evidence behind `extraction.timed_segments` (off by default); tested in `tests/test_timed_evidence.py`. The Groq `verbose_json` fixture is hand-written, not recorded from the live API. Frame timestamps follow in EV-3. Connect VTT/SRT cue parser to actual extraction before flattening; preserve Whisper segment times and frame timestamps. Caption/legacy timestamps remain null when unknown.
 - [ ] RW-302 Validate ranges, duration bounds, unique stable IDs and provenance (provider/model/version, source locator, language, artifact hash). Preserve v1 read/reprocess compatibility and golden fixtures.
 - [ ] RW-303 Implement multimodal fusion that aligns segments, handles overlaps/repeated cues, preserves contradictory evidence and never invents timestamps. Do not discard distinct modality evidence when one modality is already populated.
 - [ ] RW-304 Replace length-only balanced/custom routing with signal-aware policies and explicit stage overrides; record stage decision reasons, partial failures, token/time/cost budgets and actual provider usage.

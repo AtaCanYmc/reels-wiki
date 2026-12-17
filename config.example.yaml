@@ -1,6 +1,7 @@
 # Copy to config.yaml and edit. Secrets (API keys, bot token) belong in .env, not here.
 
 vault_path: ~/Documents/ObsidianVault   # root of the 3-layer LLM Wiki vault (contains _CLAUDE.md, _index.md)
+# library_path: ~/reels-wiki-library     # queue, artifacts, indexes; defaults to vault_path. Capture works with this alone.
 
 # Optional: override what is auto-discovered from _CLAUDE.md / _index.md
 allowed_folders: null        # e.g. [ideas, projects, tools, learning]
@@ -24,6 +25,7 @@ extraction:
   cookies_file: null         # Netscape cookies.txt exported from your browser
   cookies_from_browser: null # e.g. chrome, firefox, "chrome:Profile 1"
   ffmpeg_path: ffmpeg
+  timed_segments: false      # keep subtitle cue and Whisper segment times as timed evidence
 
 synthesis:
   provider: groq             # groq | gemini | ollama
