@@ -8,7 +8,7 @@ from typing import Literal
 
 import yaml
 from dotenv import find_dotenv, load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator, model_validator
 
 CONFIG_SCHEMA_VERSION = 1
 DEPRECATED_CONFIG_KEYS: dict[str, str] = {}
@@ -77,7 +77,11 @@ class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
+    # Root of the Obsidian vault that Markdown notes are written to. Optional when library_path is set:
+    # capture and queue commands then work without a vault (AR-1).
     vault_path: Path
+    # Root of the local library: queue, artifacts and indexes under sources/ and inbox/. Defaults to vault_path.
+    library_path: Path | None = None
     template_path: Path | None = None
     allowed_folders: list[str] | None = None
     default_folder: str | None = None
@@ -106,6 +110,28 @@ class Config(BaseModel):
     @classmethod
     def _expand_vault(cls, v: Path) -> Path:
         return v.expanduser().resolve()
+
+    @field_validator("library_path")
+    @classmethod
+    def _expand_library(cls, v: Path | None) -> Path | None:
+        return v.expanduser().resolve() if v else v
+
+    _vault_configured: bool = PrivateAttr(default=True)
+
+    @property
+    def library_root(self) -> Path:
+        """Where capture and processing data live (``sources/``, ``inbox/``). Defaults to the vault root."""
+        return self.library_path or self.vault_path
+
+    @property
+    def has_vault(self) -> bool:
+        """``False`` when only ``library_path`` was configured, so there is no vault to write notes to."""
+        return self._vault_configured
+
+    def require_vault(self, what: str) -> Path:
+        if not self._vault_configured:
+            raise ConfigError(f"{what} writes or reads Obsidian notes and needs vault_path (only library_path is set)")
+        return self.vault_path
 
     @field_validator("template_path")
     @classmethod
@@ -177,8 +203,17 @@ def load_config(
             break
 
     vault = vault_override or os.environ.get("REELS_WIKI_VAULT") or data.get("vault_path")
+    library = os.environ.get("REELS_WIKI_LIBRARY") or data.get("library_path")
+    if library:
+        data["library_path"] = str(library)
+    vault_configured = bool(vault)
     if not vault:
-        raise ConfigError("No vault configured: set vault_path in config.yaml, REELS_WIKI_VAULT, or pass --vault")
+        if not library:
+            raise ConfigError(
+                "No vault or library configured: set vault_path or library_path in config.yaml, "
+                "REELS_WIKI_VAULT or REELS_WIKI_LIBRARY, or pass --vault"
+            )
+        vault = library  # placeholder only; Config.has_vault stays False and vault commands refuse to run
     data["vault_path"] = str(vault)
 
     for key, env in (
@@ -201,6 +236,9 @@ def load_config(
     except ValidationError as exc:
         raise ConfigError(f"Invalid configuration:\n{exc}") from exc
 
-    if require_vault and not cfg.vault_path.is_dir():
+    cfg._vault_configured = vault_configured
+    if require_vault and vault_configured and not cfg.vault_path.is_dir():
         raise ConfigError(f"Vault directory does not exist: {cfg.vault_path}")
+    if require_vault and cfg.library_path is not None and not cfg.library_path.is_dir():
+        raise ConfigError(f"Library directory does not exist: {cfg.library_path}")
     return cfg

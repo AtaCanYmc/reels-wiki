@@ -82,7 +82,7 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
     sc = item.shortcode
     if artifact.synthesis_metrics is not None:
         _checkpoint(keeper, sc)
-        save_artifact(cfg.vault_path, artifact)
+        save_artifact(cfg.library_root, artifact)
     _checkpoint(keeper, sc)
     result = write_synthesis(
         queue,
@@ -129,13 +129,13 @@ def process_item(
         if started is False:
             return _busy(sc)
         token = started if isinstance(started, str) else None
-        artifact = None if re_extract else load_artifact(cfg.vault_path, sc)
+        artifact = None if re_extract else load_artifact(cfg.library_root, sc)
         if artifact is None:
             if reuse_artifact_only:
                 raise ExtractionError(f"No stored artifact for {sc} (sources/reels/{sc}.json); cannot reprocess offline")
             artifact = extract_reel(item.url, sc, cfg)
             _checkpoint(keeper, sc)
-            save_artifact(cfg.vault_path, artifact)
+            save_artifact(cfg.library_root, artifact)
             downloaded = True
         syn = synthesize(artifact, _ctx(cfg), cfg)
         return _write(cfg, queue, item, artifact, syn, token, downloaded, keeper)
@@ -190,11 +190,11 @@ def _run_items(
                 _tally(summary, _busy(sc), on_event)
                 continue
             token = started if isinstance(started, str) else None
-            artifact = None if re_extract else load_artifact(cfg.vault_path, sc)
+            artifact = None if re_extract else load_artifact(cfg.library_root, sc)
             if artifact is None:
                 artifact = extract_reel(item.url, sc, cfg)
                 _checkpoint(keeper, sc)
-                save_artifact(cfg.vault_path, artifact)
+                save_artifact(cfg.library_root, artifact)
                 downloaded = True
                 last_downloaded = True
             extracted.append((item, artifact, downloaded, token))
@@ -231,9 +231,12 @@ def process_queue(
     on_event: Progress | None = None,
 ) -> dict:
     """Process pending items (and optionally failed ones). Only one processor may run per vault at a time."""
-    queue = QueueManager(cfg.vault_path)
+    if not cfg.has_vault:
+        return {"error": "process needs vault_path: notes are written to the Obsidian vault (only library_path is set)",
+                "processed": 0}
+    queue = QueueManager(cfg.library_root)
     queue._ensure_dirs()
-    lock = _acquire_process_lock(cfg.vault_path)
+    lock = _acquire_process_lock(cfg.library_root)
     if lock is None:
         return {"error": "another reels-sync process is already running for this vault", "processed": 0}
     try:
@@ -262,9 +265,12 @@ def process_queue(
 
 def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bool = False, on_event: Progress | None = None) -> dict:
     """Re-synthesize from stored ``sources/reels/*.json`` artifacts: no downloads, no transcription cost."""
-    queue = QueueManager(cfg.vault_path)
+    if not cfg.has_vault:
+        return {"error": "reprocess needs vault_path (only library_path is set)", "selected": 0, "processed": 0,
+                "skipped": 0, "failed": 0, "results": []}
+    queue = QueueManager(cfg.library_root)
     queue._ensure_dirs()
-    lock = _acquire_process_lock(cfg.vault_path)
+    lock = _acquire_process_lock(cfg.library_root)
     if lock is None:
         return {
             "error": "another reels-sync process is already running for this vault",
@@ -277,7 +283,7 @@ def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bo
     try:
         known = queue.read_queue()
         if all_items:
-            targets = [sc for sc in known if artifact_path(cfg.vault_path, sc).is_file()]
+            targets = [sc for sc in known if artifact_path(cfg.library_root, sc).is_file()]
         else:
             targets = list(shortcodes or [])
         summary: dict = {"selected": len(targets), "processed": 0, "skipped": 0, "failed": 0, "results": []}

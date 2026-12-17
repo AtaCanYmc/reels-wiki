@@ -61,6 +61,7 @@ def make_http_server(
 
     resolved_cfg = cfg
     vault: Path = resolved_cfg.vault_path
+    library: Path = resolved_cfg.library_root  # queue and artifacts; equals the vault unless library_path is set
     allowed_hosts = _LOOPBACK_HOSTS | {host.lower().strip("[]")}
     extra_origins = {o.rstrip("/") for o in (allowed_origins or set()) if o}
 
@@ -191,13 +192,13 @@ def make_http_server(
                 return
 
             if route == "/stats":
-                self._send_json(200, queue_stats(vault=vault))
+                self._send_json(200, queue_stats(vault=library))
             elif route == "/queue":
                 ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 20)
                 if not ok:
                     return
                 status_filter = qs.get("status", [None])[0]
-                items = list(QueueManager(vault).read_queue().values())
+                items = list(QueueManager(library).read_queue().values())
                 if status_filter:
                     items = [i for i in items if i.status == status_filter]
                 items.sort(key=lambda i: i.updated_at, reverse=True)
@@ -240,7 +241,7 @@ def make_http_server(
                 res = enqueue(
                     url=data["url"],
                     source=str(data.get("source") or "http"),
-                    vault=vault,
+                    vault=library,
                     force=bool(data.get("force", False)),
                 )
                 if res.get("result") == "invalid":

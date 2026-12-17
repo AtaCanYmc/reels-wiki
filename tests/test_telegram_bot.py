@@ -48,7 +48,7 @@ def test_extract_instagram_urls_dedupes_and_cleans() -> None:
 
 
 def test_handle_update_ignores_unauthorized_chat(tmp_path: Path) -> None:
-    cfg = SimpleNamespace(vault_path=tmp_path)
+    cfg = SimpleNamespace(vault_path=tmp_path, library_root=tmp_path)
     client = MagicMock()
     update = {"message": {"chat": {"id": 999}, "text": "https://www.instagram.com/reel/ABC12345678/"}}
 
@@ -57,7 +57,7 @@ def test_handle_update_ignores_unauthorized_chat(tmp_path: Path) -> None:
 
 
 def test_handle_update_enqueues_valid_url(tmp_path: Path) -> None:
-    cfg = SimpleNamespace(vault_path=tmp_path)
+    cfg = SimpleNamespace(vault_path=tmp_path, library_root=tmp_path)
     client = MagicMock()
     update = {
         "message": {
@@ -106,7 +106,7 @@ def test_extract_media_urls_supports_shorts_tiktok_and_share_and_enqueues(tmp_pa
         "https://www.tiktok.com/@kodkatman/video/7684682826159049991",
     ]
 
-    cfg = SimpleNamespace(vault_path=tmp_path)
+    cfg = SimpleNamespace(vault_path=tmp_path, library_root=tmp_path)
     client = MagicMock()
     update = {
         "message": {

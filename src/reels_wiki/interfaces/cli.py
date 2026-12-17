@@ -474,6 +474,10 @@ def run_demo(vault: Path | None = None) -> dict[str, Any]:
     }
 
 
+# Commands that only touch the capture queue and library, so they work with library_path alone (AR-1).
+_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram"})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -502,12 +506,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         cfg = load_config(path=args.config, vault_override=args.vault)
+        if args.command not in _VAULT_FREE_COMMANDS:
+            cfg.require_vault(f"'{args.command}'")
 
         if args.command == "ingest":
             result = enqueue(
                 url=args.url,
                 source=args.source,
-                vault=cfg.vault_path,
+                vault=cfg.library_root,
                 force=args.force,
             )
             if args.json_output:
@@ -519,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "import-ig":
             result = import_ig_export(
                 args.export_path,
-                vault=cfg.vault_path,
+                vault=cfg.library_root,
                 force=args.force,
                 include_posts=not args.reels_only,
             )
@@ -563,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("failed", 0) == 0 else 1
 
         if args.command == "stats":
-            result = queue_stats(vault=cfg.vault_path)
+            result = queue_stats(vault=cfg.library_root)
             if args.json_output:
                 _emit_json(result)
             else:

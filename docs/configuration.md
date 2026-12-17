@@ -15,6 +15,12 @@ Unknown keys in `config.yaml` are rejected at load time (`extra="forbid"`). `sch
 
 `--vault <path>` and `$REELS_WIKI_VAULT` override `vault_path` from `config.yaml`.
 
+## Library Path (`library_path`)
+
+`library_path` is where the capture queue, extraction artifacts and indexes live (`sources/` and `inbox/` under it). It defaults to `vault_path`, so existing setups change nothing. `$REELS_WIKI_LIBRARY` overrides it.
+
+With only `library_path` set and no `vault_path`, capture works without an Obsidian vault: `ingest`, `import-ig`, `stats`, `doctor`, the Telegram bot and the MCP and HTTP ingest and stats endpoints run normally. Commands that write or read Markdown notes (`process`, `reprocess`, `search`, `digest`, `review`) refuse with a clear error until a vault is configured.
+
 ## Custom Note Template (`template_path`)
 
 Set `template_path` in `config.yaml` to render custom Markdown bodies via a sandboxed Jinja2 environment while keeping required frontmatter (`status`, `created`) and `_index.md` / `_log.md` invariants intact. See [Deployment and Scheduling](deployment.md#5-custom-note-templates-template_path) for available template variables.
@@ -30,6 +36,7 @@ Set `template_path` in `config.yaml` to render custom Markdown bodies via a sand
 | `REELS_WIKI_HTTP_TOKEN` | `reels-sync serve` | Bearer token required when binding to non-loopback hosts (e.g. `0.0.0.0`) |
 | `REELS_WIKI_CONFIG` | Optional | Path to `config.yaml` |
 | `REELS_WIKI_VAULT` | Optional | Override `vault_path` |
+| `REELS_WIKI_LIBRARY` | Optional | Override `library_path` |
 
 ## Telegram Capture Bot
 
