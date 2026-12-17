@@ -70,3 +70,12 @@ td.err { color: var(--bad); max-width: 320px; word-break: break-word; font-size:
 .split { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
 @media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }
 .excerpt { max-width: 420px; font-size: 12px; }
+.row { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+.row input[type=url] { flex: 1; min-width: 280px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.box h3 { margin: 8px 0 2px; }
+input.narrow { width: 90px; }
+.result { background: var(--panel); border: 1px solid var(--line); border-left-width: 3px; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+.result.enqueued { border-left-color: var(--ok); }
+.result.duplicate { border-left-color: var(--warn); }
+.result.invalid { border-left-color: var(--bad); }

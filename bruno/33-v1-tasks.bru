@@ -1,0 +1,24 @@
+meta {
+  name: v1 Tasks
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{baseUrl}}/v1/tasks
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("lists background tasks and reports whether the write API is on", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().api_version).to.equal(1);
+    expect(res.getBody().write_api).to.be.a("boolean");
+    expect(res.getBody().tasks).to.be.an("array");
+  });
+}

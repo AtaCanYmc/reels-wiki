@@ -8,6 +8,7 @@ every string in a response passes through :func:`redact_secrets` before it is se
 from __future__ import annotations
 
 import collections
+import json
 import logging
 import os
 import sqlite3
@@ -192,6 +193,8 @@ def _settings_hints(cfg: Config) -> list[str]:
     hints = []
     if cfg.mock.enabled:
         hints.append("Mock mode is on: fixture artifacts and the mock provider are used; no network and no paid calls.")
+    if not cfg.http.write_api:
+        hints.append("http.write_api is false: capture, background tasks and requeue are read-only in the Studio.")
     if cfg.has_vault and not cfg.library.enabled:
         hints.append("library.enabled is false: processing writes notes to the vault but nothing to library.sqlite.")
     if cfg.synthesis.contract != "knowledge":
@@ -226,6 +229,7 @@ def system_health(cfg: Config, *, deep: bool = False) -> dict[str, Any]:
             "extraction_mode": cfg.extraction.mode,
             "mock_enabled": cfg.mock.enabled,
             "sandbox": _is_sandbox(cfg.library_root),
+            "write_api": cfg.http.write_api,
         },
         "hints": _settings_hints(cfg),
     }
@@ -405,7 +409,64 @@ def queue_job_events(cfg: Config, shortcode: str, *, limit: int = 200) -> dict[s
     return {"shortcode": shortcode, "count": len(events), "events": events}
 
 
+# ---------------------------------------------------------------------------------------------- capture and requeue (S4)
+CAPTURE_SOURCE = "studio"
+
+
+def _known_job(root: Path, shortcode: str) -> dict[str, Any] | None:
+    """Look a shortcode up without writing anything: the index cache that ``enqueue()`` dedupes against, else SQLite read-only."""
+    index_path = root / "sources" / ".reels_index.json"
+    if index_path.is_file():
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            index = None
+        if isinstance(index, dict):
+            entry = index.get(shortcode)
+            return {"status": entry.get("status"), "note_path": entry.get("note_path")} if isinstance(entry, dict) else None
+    db = root / QUEUE_DB_REL
+    if not db.is_file():
+        return None
+    try:
+        with closing(_ro_connect(db)) as conn:
+            row = conn.execute("SELECT status, note_path FROM jobs WHERE shortcode = ?", (shortcode,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return {"status": row[0], "note_path": row[1]} if row else None
+
+
+def capture(cfg: Config, url: str, *, source: str = CAPTURE_SOURCE, dry_run: bool = False) -> dict[str, Any]:
+    """Enqueue one URL (``invalid``, ``duplicate`` or ``enqueued``). ``dry_run`` answers the same question and writes nothing."""
+    from ..ingestion.queue_manager import enqueue, normalize_url, parse_media_url
+
+    url = url.strip()
+    if not dry_run:
+        return {"dry_run": False, **enqueue(url=url, source=source, vault=cfg.library_root)}
+    parsed = parse_media_url(url)
+    if not parsed:
+        return {"dry_run": True, "ok": False, "result": "invalid", "url": url, "shortcode": None,
+                "message": "Not a recognizable Instagram, YouTube Shorts, or TikTok URL"}
+    platform, kind, shortcode = parsed
+    known = _known_job(cfg.library_root, shortcode)
+    base = {"dry_run": True, "ok": True, "shortcode": shortcode, "url": normalize_url(shortcode), "platform": platform,
+            "kind": kind}
+    if known:
+        return {**base, "result": "duplicate", **known, "message": f"Already known (status: {known.get('status')})"}
+    return {**base, "result": "enqueued", "status": None, "message": "Would be queued"}
+
+
+def queue_requeue(cfg: Config, shortcode: str, *, expected_epoch: int, reset_attempts: bool = False) -> dict[str, Any]:
+    """Epoch-checked requeue; raises ``RequeueRefused`` when nothing changed."""
+    from ..ingestion.queue_manager import QueueManager
+
+    QueueManager(cfg.library_root).requeue(shortcode, expected_epoch=expected_epoch, reset_attempts=reset_attempts)
+    return {"result": "requeued", "job": SQLiteQueueStore(cfg.library_root).get_job_view(shortcode)}
+
+
 __all__ = [
+    "CAPTURE_SOURCE",
+    "capture",
+    "queue_requeue",
     "QUEUE_STATUSES",
     "queue_job",
     "queue_job_events",

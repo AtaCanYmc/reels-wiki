@@ -374,6 +374,17 @@ class QueueManager:
                     self._save_index(index)
             return token
 
+    def requeue(self, shortcode: str, *, expected_epoch: int, reset_attempts: bool = False) -> QueueItem:
+        """Epoch-checked requeue of a failed or dead-letter job; raises ``RequeueRefused`` when nothing changed."""
+        with self._lock:
+            self._ensure_migrated()
+            updated = self.store.requeue(shortcode, expected_epoch=expected_epoch, reset_attempts=reset_attempts)
+            self._append(updated)
+            index = self.load_index()
+            index[shortcode] = _index_entry(updated)
+            self._save_index(index)
+            return updated
+
     def heartbeat(self, shortcode: str, lease_token: str, *, ttl_seconds: int) -> bool:
         """Extend a lease; ``False`` means the lease was lost. Touches only SQLite (no index rewrite)."""
         return self.store.heartbeat(shortcode, lease_token, ttl_seconds=ttl_seconds)

@@ -27,6 +27,7 @@ reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or:
 - Queue processing and reprocessing run under an offline guard: any connection to a non-loopback host fails with `OfflineModeError`, so a code path that would reach a real provider fails the job instead of spending money.
 - `--sandbox <dir>` (default `./reels-wiki-studio-sandbox`) uses a library-only config in that folder, never your vault or library. The folder gets a `.reels-sandbox` marker; a non-empty folder without it is refused. The sandbox turns on fencing, the library, Artifact V3 and the knowledge contract.
 - The sandbox queue is seeded with the bundled fixture URLs unless `--no-seed` is given; `--process` processes them before the server starts.
+- A sandbox turns on `http.write_api`, so the Capture Playground, the Processing Lab and Requeue work there without touching your config.
 
 Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. The mode tag at the top of the Studio shows `MOCK`, and System Diagnostics lists the mock providers with `paid_calls_possible: false`.
 
@@ -37,7 +38,9 @@ Without `--sandbox`, `--mock` uses your config with `mock.enabled` forced on. Th
 | System Diagnostics | Available | `/v1/system/*` |
 | Queue Inspector | Available | `/v1/queue/jobs*` |
 | Evidence Inspector | Available | `/v1/library/sources/<id>/runs`, `/v1/library/runs/<id>`, `/v1/library/evidence/<id>` |
-| Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
+| Capture Playground | Available (writes need `http.write_api`) | `POST /v1/captures` |
+| Processing Lab | Available (writes need `http.write_api`) | `POST /v1/tasks`, `GET /v1/tasks*` |
+| Knowledge Review, Search Workbench | Planned | |
 
 ### System Diagnostics
 
@@ -45,7 +48,19 @@ Shows doctor checks (Python, ffmpeg, cookies, API key presence, vault), the queu
 
 ### Queue Inspector
 
-Lists jobs by status (pending, processing, processed, skipped, failed, dead letter) with attempts, lease epoch, a fingerprint of the lease token, time left on the lease, heartbeat age, the scheduled retry time and the error class. Clicking a job shows its full state and its event history from `job_events`. With `queue.fencing: false` jobs carry no lease token or heartbeat, and the panel says so. The panel only reads; retry and requeue come in a later step.
+Lists jobs by status (pending, processing, processed, skipped, failed, dead letter) with attempts, lease epoch, a fingerprint of the lease token, time left on the lease, heartbeat age, the scheduled retry time and the error class. Clicking a job shows its full state and its event history from `job_events`. With `queue.fencing: false` jobs carry no lease token or heartbeat, and the panel says so. Failed and dead-letter jobs can be requeued (see Requeue below).
+
+### Capture Playground
+
+Paste an Instagram Reel, YouTube Short or TikTok URL. "Check (dry run)" says whether it would be queued, is already known (with its status and note) or is not a supported URL, and writes nothing: not the queue, not the index cache, not the log. "Enqueue" adds it with source `studio`; a known URL is reported and never re-queued.
+
+### Processing Lab
+
+Starts `process` (limit, include failed jobs, re-extract) or `reprocess` (one shortcode or every stored artifact) as a background task and shows each item's result as it arrives. Only one task runs at a time, so the Studio never contends for the per-vault process lock; a second start is refused with 409 until the first ends. A task that meets the lock held by a CLI run ends with that error. Tasks live in server memory (the last 20) and are cleared on restart; the queue and the library stay the record.
+
+### Requeue
+
+In the Queue Inspector a `failed` or `dead_letter` job has a Requeue button. It moves the job back to `pending` in one transaction, and only if no live lease holds the job and its lease epoch still equals the epoch the page showed, so a requeue based on a stale view never races a worker. Attempts are kept, so repeated failures stay visible, unless "Reset attempts" is ticked. Each requeue writes a `requeued` event.
 
 ### Evidence Inspector
 
@@ -53,7 +68,7 @@ Lists library sources. For one source it draws its evidence on a time line (one 
 
 ## Routes
 
-All routes need the API token and return `api_version: 1`.
+All `/v1` routes need the API token and return `api_version: 1`.
 
 | Route | Returns |
 | :--- | :--- |
@@ -69,6 +84,15 @@ All routes need the API token and return `api_version: 1`.
 | `GET /v1/library/sources/<source_id>/runs` | Processing runs of a source, newest first, with counts of artifacts, evidence, items and rejections |
 | `GET /v1/library/runs/<run_id>` | One run with its stages, usage, artifacts, items, child runs and rejections |
 | `GET /v1/library/evidence/<evidence_id>` | One segment traced to its source, captures, artifacts, run and citing items |
+| `GET /v1/tasks` | Background tasks, newest first, the running task id and whether `http.write_api` is on |
+| `GET /v1/tasks/<task_id>?since=` | One task with its progress events (from index `since`) and, when done, its result |
+| `POST /v1/captures {url, dry_run}` | Write. `enqueued`, `duplicate` or `invalid` (400); `dry_run: true` writes nothing |
+| `POST /v1/tasks {kind, ...}` | Write. `kind: process` with `limit`, `retry_failed`, `force`; or `kind: reprocess` with `shortcode` or `all: true`. 202 with the task; 409 while another runs |
+| `POST /v1/queue/jobs/<shortcode>/requeue {expected_epoch, reset_attempts}` | Write. 200 with the job; 409 with `reason` `lease_live`, `stale_epoch` or `not_requeueable`; 404 for an unknown job |
+
+### Write routes
+
+Write routes are off unless `http.write_api: true` (a `--mock --sandbox` Studio turns them on for its sandbox). They need the API token, and when the request carries an `Origin` it must be this server's own loopback origin (`http://127.0.0.1:<port>`, `http://localhost:<port>` or `http://[::1]:<port>`). Browser-extension and Obsidian origins, which the v0 routes accept, are refused, so an installed extension cannot use them even with the token. Clients that send no `Origin` (curl, Bruno) only need the token.
 
 ## Safety
 
@@ -77,4 +101,5 @@ All routes need the API token and return `api_version: 1`.
 - Secrets never leave the server: API keys, the Telegram token and chat id, and the HTTP token are reported as set or not set, and every string in a response passes through secret redaction.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
 - The Studio renders all data as text, never as HTML.
+- Write routes are off by default and refuse every non-loopback origin; a dry-run capture opens the queue read-only.
 - Mock mode blocks outbound network connections while processing and never writes outside the sandbox folder when `--sandbox` is used.

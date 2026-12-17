@@ -17,9 +17,11 @@ from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
 from ..library import api as library_api
 from ..library.store import LibraryStore
 from ..pipeline.runner import process_queue, reprocess
+from ..storage.sqlite_queue import RequeueRefused
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
 from . import studio_api
+from .task_runner import TaskBusy, TaskRunner
 
 logger = logging.getLogger("reels_wiki.http")
 _MAX_BODY_BYTES = 16 * 1024
@@ -44,6 +46,7 @@ class ReelsHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer carrying the resolved auth token for local inspection/tests."""
 
     auth_token: str | None = None
+    task_runner: TaskRunner | None = None
 
 
 def _extract_hostname(host_header: str) -> str:
@@ -79,6 +82,7 @@ def make_http_server(
     library: Path = resolved_cfg.library_root  # queue and artifacts; equals the vault unless library_path is set
     allowed_hosts = _LOOPBACK_HOSTS | {host.lower().strip("[]")}
     extra_origins = {o.rstrip("/") for o in (allowed_origins or set()) if o}
+    task_runner = TaskRunner(resolved_cfg)
 
     class _IngestHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -99,13 +103,24 @@ def make_http_server(
                 return True
             if clean.startswith(_ALLOWED_ORIGIN_PREFIXES):
                 return True
+            return clean in self._local_origins()
+
+        def _local_origins(self) -> set[str]:
             actual_port = getattr(self.server, "server_port", port)
-            local_origins = {
-                f"http://127.0.0.1:{actual_port}",
-                f"http://localhost:{actual_port}",
-                f"http://[::1]:{actual_port}",
-            }
-            return clean in local_origins
+            return {f"http://127.0.0.1:{actual_port}", f"http://localhost:{actual_port}", f"http://[::1]:{actual_port}"}
+
+        def _write_allowed(self) -> bool:
+            """Studio S4 write routes: token checked by the caller; also http.write_api and a loopback Origin."""
+            if not resolved_cfg.http.write_api:
+                self._send_json(403, {"api_version": library_api.API_VERSION, "error": "write API disabled",
+                                      "hint": "set http.write_api: true in config.yaml (or use reels-sync studio --mock)"})
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().rstrip("/") not in self._local_origins():
+                self._send_json(403, {"api_version": library_api.API_VERSION,
+                                      "error": "write routes accept only this server's own loopback origin"})
+                return False
+            return True
 
         def _send_cors_headers(self) -> None:
             origin = self.headers.get("Origin", "").strip()
@@ -269,6 +284,9 @@ def make_http_server(
             if route == "/v1/queue/jobs" or route.startswith("/v1/queue/jobs/"):
                 self._handle_queue(route, qs)
                 return
+            if route == "/v1/tasks" or route.startswith("/v1/tasks/"):
+                self._handle_tasks_get(route, qs)
+                return
             store = LibraryStore(library)
             if route == "/v1/stats":
                 self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
@@ -373,8 +391,77 @@ def make_http_server(
                 return
             self._send_json(200, studio_api.redact_tree({**version, **found}))
 
+        def _handle_tasks_get(self, route: str, qs: dict[str, list[str]]) -> None:
+            version = {"api_version": library_api.API_VERSION}
+            if route == "/v1/tasks":
+                self._send_json(200, {**version, "write_api": resolved_cfg.http.write_api, **task_runner.list()})
+                return
+            ok, since = self._parse_int(qs.get("since", [None])[0], "since", 0)
+            if not ok:
+                return
+            found = task_runner.get(unquote(route[len("/v1/tasks/"):]), events_since=since or 0)
+            if found is None:
+                self._send_json(404, {**version, "error": "unknown task"})
+                return
+            self._send_json(200, {**version, "task": found})
+
+        def _handle_v1_write(self, route: str) -> None:
+            """Studio S4 write routes. Every one needs the token, http.write_api and no foreign Origin."""
+            version = {"api_version": library_api.API_VERSION}
+            is_requeue = route.startswith("/v1/queue/jobs/") and route.endswith("/requeue")
+            if route not in ("/v1/captures", "/v1/tasks") and not is_requeue:
+                self._send_json(404, {"error": "Not found"})
+                return
+            if not self._authorized():
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            if not self._write_allowed():
+                return
+            data = self._read_json_body(allow_empty=route == "/v1/tasks")
+            if data is None:
+                return
+            if route == "/v1/captures":
+                url = data.get("url")
+                if not isinstance(url, str) or not url.strip():
+                    self._send_json(400, {**version, "error": "Missing string field 'url'"})
+                    return
+                res = studio_api.capture(resolved_cfg, url, dry_run=bool(data.get("dry_run", False)))
+                self._send_json(400 if res.get("result") == "invalid" else 200, studio_api.redact_tree({**version, **res}))
+                return
+            if route == "/v1/tasks":
+                kind = data.get("kind")
+                try:
+                    task = task_runner.submit(str(kind or ""), {k: v for k, v in data.items() if k != "kind"})
+                except TaskBusy as exc:
+                    self._send_json(409, {**version, "error": str(exc), "running": exc.running_id})
+                    return
+                except ValueError as exc:
+                    self._send_json(400, {**version, "error": str(exc)})
+                    return
+                self._send_json(202, {**version, "task": task})
+                return
+            shortcode = unquote(route[len("/v1/queue/jobs/"):-len("/requeue")])
+            ok, epoch = self._parse_int(data.get("expected_epoch"), "expected_epoch", None)
+            if not ok:
+                return
+            if not shortcode or "/" in shortcode or epoch is None:
+                self._send_json(400, {**version, "error": "requeue needs a shortcode and an integer 'expected_epoch'"})
+                return
+            try:
+                res = studio_api.queue_requeue(resolved_cfg, shortcode, expected_epoch=epoch,
+                                               reset_attempts=bool(data.get("reset_attempts", False)))
+            except RequeueRefused as exc:
+                self._send_json(404 if exc.reason == "not_found" else 409,
+                                {**version, "error": str(exc), "reason": exc.reason, "status": exc.status,
+                                 "lease_epoch": exc.lease_epoch})
+                return
+            self._send_json(200, studio_api.redact_tree({**version, **res}))
+
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
+                return
+            if urlsplit(self.path).path.startswith("/v1/"):
+                self._handle_v1_write(urlsplit(self.path).path)
                 return
             if self.path not in {"/ingest", "/process", "/reprocess", "/digest"}:
                 self._send_json(404, {"error": "Not found"})
@@ -449,6 +536,7 @@ def make_http_server(
     studio_api.install_log_buffer()
     server = ReelsHTTPServer((host, port), _IngestHandler)
     server.auth_token = resolved_token
+    server.task_runner = task_runner
     if auto_generated:
         logger.debug("Generated ephemeral loopback auth token for reels-wiki HTTP server.")
     return server
@@ -495,6 +583,7 @@ _DASHBOARD_HTML = """<!doctype html>
 </head>
 <body>
 <h1>reels-wiki Local Dashboard</h1>
+<p><a href="/studio">Open the Developer Studio</a> for queue, evidence and diagnostics views.</p>
 <div class="bar">
   <input id="tok" type="password" placeholder="API token (if set)">
   <button onclick="load()">Refresh</button>

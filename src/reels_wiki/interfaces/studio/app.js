@@ -20,14 +20,33 @@ function setStatus(text, isError = false) {
   s.classList.toggle('err', isError);
 }
 
-async function api(path) {
+async function api(path, payload) {
   const token = sessionStorage.getItem(TOKEN_KEY) || '';
   const headers = token ? { Authorization: 'Bearer ' + token } : {};
-  const res = await fetch(path, { headers, cache: 'no-store' });
+  const init = { headers, cache: 'no-store' };
+  if (payload !== undefined) {
+    init.method = 'POST';
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(payload);
+  }
+  const res = await fetch(path, init);
   if (res.status === 401) throw new Error('Unauthorized: paste the token that reels-sync serve printed.');
   const body = await res.json();
-  if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+  if (!res.ok) {
+    const err = new Error(body.error || ('HTTP ' + res.status));
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
   return body;
+}
+
+// The write routes (S4) need http.write_api; every [data-write] control follows it.
+let writeApi = false;
+function applyWriteApi(on) {
+  writeApi = Boolean(on);
+  for (const b of document.querySelectorAll('[data-write]')) b.disabled = !writeApi;
+  for (const h of document.querySelectorAll('[data-write-off]')) h.hidden = writeApi;
 }
 
 const pill = (ok) => el('span', { class: 'pill ' + (ok === null || ok === undefined ? 'na' : ok ? 'ok' : 'bad') },
@@ -72,6 +91,7 @@ function renderHealth(h) {
   $('mode').textContent = (h.settings.mock_enabled ? 'MOCK · ' : '') + (h.settings.sandbox ? 'sandbox · ' : '')
     + (h.settings.has_vault ? 'vault + library' : 'library only');
   $('mode').classList.toggle('mock', !!h.settings.mock_enabled);
+  applyWriteApi(h.settings.write_api);
 }
 
 function renderProviders(p) {
@@ -202,6 +222,12 @@ async function loadJob(shortcode) {
       card('Lease', job.status === 'processing' ? job.lease_live : null, { owner: job.lease_owner, epoch: job.lease_epoch, token: job.lease_token_fp,
         expires: job.lease_expires_at, heartbeat: job.heartbeat_at }),
       card('Retry', job.last_error_class === 'permanent' ? false : null, { 'error class': job.last_error_class, 'next attempt': job.next_attempt_at, error: job.error }));
+    const requeueable = ['failed', 'dead_letter'].includes(job.status);
+    $('q-requeue').hidden = !requeueable;
+    $('q-requeue').dataset.shortcode = job.shortcode;
+    $('q-requeue').dataset.epoch = String(job.lease_epoch ?? 0);
+    $('q-requeue-note').textContent = requeueable
+      ? 'Back to pending at lease epoch ' + (job.lease_epoch ?? 0) + '; attempts stay at ' + job.attempts + ' unless reset.' : '';
     $('q-events').replaceChildren(table(['#', 'Time', 'Event', 'Status', 'Detail'],
       ev.events.map((e) => [e.id, e.created_at, e.event_type, e.status, e.detail || ''])));
   } catch (err) {
@@ -209,9 +235,125 @@ async function loadJob(shortcode) {
   }
 }
 
+async function requeueJob(ev) {
+  ev.preventDefault();
+  const form = $('q-requeue');
+  const sc = form.dataset.shortcode;
+  let message = 'Requeued ' + sc + '.';
+  let failed = false;
+  try {
+    await api('/v1/queue/jobs/' + encodeURIComponent(sc) + '/requeue',
+      { expected_epoch: Number(form.dataset.epoch), reset_attempts: $('q-reset').checked });
+    $('q-reset').checked = false;
+  } catch (err) {
+    const reason = err.body && err.body.reason ? ' (' + err.body.reason + ')' : '';
+    message = 'Requeue refused: ' + err.message + reason;
+    failed = true;
+  }
+  await Promise.all([loadJob(sc), loadQueue()]);
+  setStatus(message, failed);
+}
+
 function setAutoRefresh(on) {
   clearInterval(queueState.timer);
   queueState.timer = on ? setInterval(() => { if (!$('panel-queue').hidden) { loadQueue(); if (queueState.selected) loadJob(queueState.selected); } }, 5000) : null;
+}
+
+// ------------------------------------------------------------------ Capture Playground (S4)
+const captureHistory = [];
+function renderCapture(res) {
+  const verdict = res.dry_run ? { enqueued: 'Would be queued', duplicate: 'Already known', invalid: 'Not a supported URL' }[res.result]
+    : { enqueued: 'Queued', duplicate: 'Already known, not re-queued', invalid: 'Not a supported URL' }[res.result];
+  return el('div', { class: 'result ' + res.result },
+    el('strong', {}, verdict || res.result), res.dry_run ? el('span', { class: 'muted' }, ' (dry run, nothing written)') : null,
+    el('div', { class: 'mono' }, [res.shortcode, res.platform, res.kind, res.url].filter(Boolean).join(' · ')),
+    res.status ? el('div', {}, 'Queue status: ', el('span', { class: 'st st-' + res.status }, res.status)) : null,
+    res.note_path ? el('div', { class: 'muted' }, 'Note: ' + res.note_path) : null);
+}
+
+async function doCapture(dryRun) {
+  const url = $('c-url').value.trim();
+  if (!url) { setStatus('Paste a URL first.', true); return; }
+  try {
+    const res = await api('/v1/captures', { url, dry_run: dryRun });
+    $('c-result').replaceChildren(renderCapture(res));
+    if (!dryRun) {
+      captureHistory.unshift([new Date().toLocaleTimeString(), res.result, res.shortcode || '', res.url || url]);
+      $('c-history').replaceChildren(table(['Time', 'Result', 'Shortcode', 'URL'], captureHistory.slice(0, 50)));
+    }
+    setStatus(dryRun ? 'Checked.' : 'Done.');
+  } catch (err) {
+    if (err.body && err.body.result === 'invalid') { $('c-result').replaceChildren(renderCapture(err.body)); setStatus('Not a supported URL.', true); return; }
+    setStatus(err.message, true);
+  }
+}
+
+async function loadCapture() {
+  try { applyWriteApi((await api('/v1/tasks')).write_api); setStatus(''); } catch (err) { setStatus(err.message, true); }
+}
+
+// ------------------------------------------------------------------ Processing Lab (S4)
+const taskState = { selected: null, timer: null };
+function taskSummary(t) {
+  const r = t.result || {};
+  return ['processed', 'skipped', 'failed'].filter((k) => r[k] !== undefined).map((k) => k + ' ' + r[k]).join(', ');
+}
+
+async function loadTasks() {
+  try {
+    const data = await api('/v1/tasks');
+    applyWriteApi(data.write_api);
+    if (!data.tasks.length) { $('p-tasks').replaceChildren('No tasks yet.'); }
+    else {
+      const tbl = table(['Task', 'Kind', 'Status', 'Started', 'Events', 'Params'],
+        data.tasks.map((t) => [el('span', { class: 'mono' }, t.task_id), t.kind, el('span', { class: 'st st-' + (t.status === 'succeeded' ? 'processed' : t.status === 'failed' ? 'failed' : 'processing') }, t.status),
+          t.created_at, t.event_count, JSON.stringify(t.params)]));
+      tbl.querySelectorAll('tbody tr').forEach((tr, i) => {
+        const id = data.tasks[i].task_id;
+        tr.className = 'clickable' + (id === taskState.selected ? ' selected' : '');
+        tr.addEventListener('click', () => selectTask(id));
+      });
+      $('p-tasks').replaceChildren(tbl);
+    }
+    if (taskState.selected) await loadTask(taskState.selected);
+    schedulePoll(Boolean(data.running));
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function schedulePoll(running) {
+  clearTimeout(taskState.timer);
+  taskState.timer = running && !$('panel-processing').hidden ? setTimeout(loadTasks, 1500) : null;
+}
+
+async function loadTask(id) {
+  const { task } = await api('/v1/tasks/' + encodeURIComponent(id));
+  $('p-task').hidden = false;
+  $('p-task-title').textContent = 'Task ' + task.task_id;
+  const r = task.result || {};
+  $('p-task-card').replaceChildren(
+    card('Task', task.status === 'running' ? null : task.status === 'succeeded', { kind: task.kind, status: task.status, created: task.created_at,
+      finished: task.finished_at, params: task.params, error: task.error }),
+    card('Result', task.result ? !(r.failed > 0) : null, { selected: r.selected, processed: r.processed, skipped: r.skipped, failed: r.failed,
+      'recovered stale': r.recovered_stale, summary: taskSummary(task) }));
+  $('p-events').replaceChildren(task.events.length ? table(['Time', 'Shortcode', 'Result', 'Detail'],
+    task.events.map((e) => [e.at, e.shortcode || '', e.status || e.result || '', e.error || e.reason || e.skip_reason || e.note_path || '']))
+    : el('p', { class: 'muted' }, task.status === 'running' ? 'Waiting for the first item...' : 'No items.'));
+  if (task.events_dropped) $('p-events').append(el('p', { class: 'muted' }, task.events_dropped + ' more events were not kept.'));
+}
+
+function selectTask(id) { taskState.selected = id; loadTasks(); }
+
+async function startTask(payload) {
+  try {
+    const { task } = await api('/v1/tasks', payload);
+    taskState.selected = task.task_id;
+    setStatus('Started ' + task.task_id + '.');
+  } catch (err) {
+    setStatus(err.status === 409 ? 'A task is already running (' + (err.body.running || '') + '); wait for it to finish.' : err.message, true);
+  }
+  loadTasks();
 }
 
 // ------------------------------------------------------------------ Evidence Inspector (S2)
@@ -343,7 +485,11 @@ async function loadRun(runId) {
   } catch (err) { setStatus(err.message, true); }
 }
 
-const PANELS = { diagnostics: loadDiagnostics, queue: loadQueue, evidence: loadSources };
+async function loadQueuePanel() {
+  try { applyWriteApi((await api('/v1/tasks')).write_api); } catch { /* loadQueue reports auth errors */ }
+  return loadQueue();
+}
+const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks };
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   currentPanel = name;
@@ -370,6 +516,20 @@ function init() {
   $('q-auto').addEventListener('change', (ev) => setAutoRefresh(ev.target.checked));
   $('q-prev').addEventListener('click', () => { queueState.offset = Math.max(0, queueState.offset - PAGE); loadQueue(); });
   $('q-next').addEventListener('click', () => { queueState.offset += PAGE; loadQueue(); });
+  $('q-requeue').addEventListener('submit', requeueJob);
+  $('c-form').addEventListener('submit', (ev) => { ev.preventDefault(); doCapture(true); });
+  $('c-enqueue').addEventListener('click', () => doCapture(false));
+  $('p-refresh').addEventListener('click', loadTasks);
+  $('p-process').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const limit = $('p-limit').value === '' ? null : Number($('p-limit').value);
+    startTask({ kind: 'process', limit, retry_failed: $('p-retry').checked, force: $('p-force').checked });
+  });
+  $('p-reprocess').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    startTask($('p-all').checked ? { kind: 'reprocess', all: true } : { kind: 'reprocess', shortcode: $('p-sc').value.trim() });
+  });
+  applyWriteApi(false);
   if (sessionStorage.getItem(TOKEN_KEY)) loadDiagnostics(); else setStatus('Paste the API token that reels-sync serve printed.');
 }
 

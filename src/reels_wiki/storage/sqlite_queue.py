@@ -34,6 +34,19 @@ class LeaseLost(RuntimeError):
     """A write was refused because the caller's fencing token no longer owns the job."""
 
 
+REQUEUEABLE_STATUSES = ("failed", "dead_letter")
+
+
+class RequeueRefused(RuntimeError):
+    """``requeue()`` changed nothing. ``reason`` is ``not_found``, ``not_requeueable``, ``lease_live`` or ``stale_epoch``."""
+
+    def __init__(self, reason: str, message: str, *, status: str | None = None, lease_epoch: int | None = None):
+        super().__init__(message)
+        self.reason = reason
+        self.status = status
+        self.lease_epoch = lease_epoch
+
+
 def retry_delay_seconds(attempts: int, *, rng: random.Random | None = None) -> int:
     """Backoff for retryable errors: min(1 h, 30 s * 2^(attempts-1)) * uniform(0.5, 1.5)."""
     base = min(RETRY_MAX_SECONDS, RETRY_BASE_SECONDS * (2 ** max(attempts - 1, 0)))
@@ -583,6 +596,59 @@ class SQLiteQueueStore:
                 conn.execute("ROLLBACK")
                 raise
         return {"requeued": requeued, "dead_lettered": dead_lettered, "items": recovered}
+
+    def requeue(
+        self,
+        shortcode: str,
+        *,
+        expected_epoch: int,
+        reset_attempts: bool = False,
+        now_iso: str | None = None,
+    ) -> QueueItem:
+        """Move a ``failed`` or ``dead_letter`` job back to ``pending`` (Studio S4).
+
+        One ``BEGIN IMMEDIATE`` transaction: refused while any live lease holds the job, and refused unless
+        ``expected_epoch`` equals the job's ``lease_epoch``, so a requeue based on a stale view never races
+        a worker that claimed the job in between. Attempts are kept (the history stays visible) unless
+        ``reset_attempts`` is set. The lease epoch is never decreased. Writes a ``requeued`` event.
+        """
+        now = now_iso or utcnow_iso()
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT shortcode, url, source, status, enqueued_at, updated_at, note_path, skip_reason, error, "
+                    "attempts, lease_token, lease_expires_at, lease_epoch FROM jobs WHERE shortcode = ?",
+                    (shortcode,),
+                ).fetchone()
+                if row is None:
+                    raise RequeueRefused("not_found", f"Unknown shortcode: {shortcode}")
+                status, token, expires, epoch = str(row[3]), row[10], row[11], int(row[12] or 0)
+                if token and expires and str(expires) > now:
+                    raise RequeueRefused("lease_live", "a worker holds a live lease on this job",
+                                         status=status, lease_epoch=epoch)
+                if status not in REQUEUEABLE_STATUSES:
+                    raise RequeueRefused("not_requeueable", f"only failed or dead_letter jobs can be requeued (status={status})",
+                                         status=status, lease_epoch=epoch)
+                if int(expected_epoch) != epoch:
+                    raise RequeueRefused("stale_epoch", f"lease epoch is {epoch}, expected {expected_epoch}",
+                                         status=status, lease_epoch=epoch)
+                current = _row_to_item(row[:10])
+                attempts = 0 if reset_attempts else current.attempts
+                conn.execute(
+                    "UPDATE jobs SET status='pending', updated_at=?, attempts=?, lease_owner=NULL, lease_token=NULL, "
+                    "lease_expires_at=NULL, heartbeat_at=NULL, next_attempt_at=NULL WHERE shortcode=?",
+                    (now, attempts, shortcode),
+                )
+                kept = f"reset from {current.attempts}" if reset_attempts else f"kept at {attempts}"
+                detail = f"from {status} at epoch {epoch}; attempts {kept}"
+                self._record_event(conn, shortcode, "requeued", "pending", detail, now)
+                conn.execute("COMMIT")
+                return current.model_copy(update={"status": "pending", "updated_at": now, "attempts": attempts})
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
 
     def get_item(self, shortcode: str) -> QueueItem | None:
         if not self.exists():
