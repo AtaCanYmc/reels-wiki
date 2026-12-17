@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 448" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">reels-wiki Core Pipeline Architecture</title>
-  <desc id="arch-desc">Flow from six capture surfaces through O(1) media ID deduplication, the 3-stage cost-aware extraction waterfall, raw JSON artifact storage, LLM synthesis filtering, and atomic Obsidian 3-layer vault writes.</desc>
+  <desc id="arch-desc">Flow from six capture surfaces through O(1) media ID deduplication, the 3-stage cost-aware extraction waterfall, raw JSON artifact storage, LLM synthesis filtering, and note export to any folder (Obsidian optional).</desc>
   <defs>
     <style>
       svg {
@@ -102,7 +102,7 @@
     <text class="kicker kicker-accent" x="300" y="76">DEDUPE GATE</text>
     <text class="title" x="300" y="98">O(1) Media ID Index</text>
     <text class="mono" x="300" y="119">sources/.reels_index.json</text>
-    <text class="mono" x="300" y="135">inbox/reels-queue.jsonl</text>
+    <text class="mono" x="300" y="135">sources/.reels_queue.sqlite</text>
     <text class="sub" x="300" y="156">Shortcode · yt_&lt;id&gt; · tt_&lt;id&gt;</text>
   </g>
 
@@ -157,10 +157,10 @@
   <!-- 7. Obsidian 3-Layer Vault -->
   <g>
     <rect class="node-ok" x="28" y="234" width="280" height="112" rx="10" />
-    <text class="kicker kicker-ok" x="44" y="256">3-LAYER OBSIDIAN VAULT</text>
-    <text class="title" x="44" y="278">Atomic Note &amp; Wiki Sync</text>
+    <text class="kicker kicker-ok" x="44" y="256">NOTE EXPORT · ANY FOLDER</text>
+    <text class="title" x="44" y="278">Notes &amp; Knowledge Library</text>
     <text class="mono" x="44" y="299">&lt;folder&gt;/&lt;slug&gt;.md</text>
-    <text class="mono" x="44" y="315">_index.md · _log.md · digests/</text>
+    <text class="mono" x="44" y="315">library.sqlite · Obsidian optional</text>
     <text class="sub" x="44" y="334">SHA-256 hash + link safe</text>
   </g>
 </svg>

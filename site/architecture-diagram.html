@@ -13,7 +13,7 @@
     } catch {}
   </script>
   <title>Architecture Diagram | reels-wiki</title>
-  <meta name="description" content="Core pipeline architecture schematic for reels-wiki: capture surfaces, O(1) deduplication, 3-stage extraction waterfall, LLM synthesis, and 3-layer Obsidian vault writes." />
+  <meta name="description" content="Core pipeline architecture schematic for reels-wiki: capture surfaces, O(1) deduplication, 3-stage extraction waterfall, validated LLM synthesis, and export to Markdown notes in any folder (Obsidian optional) plus the local knowledge library." />
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
   <link rel="stylesheet" href="index.css" />
   <style>
@@ -36,7 +36,7 @@
       <div>
         <a href="./" class="diagram-back">Back to reels-wiki</a>
         <h1>Core Pipeline Architecture</h1>
-        <p class="section-desc">End-to-end flow from six capture surfaces into an atomic 3-layer Obsidian LLM Wiki vault.</p>
+        <p class="section-desc">End-to-end flow from six capture surfaces into Markdown notes in any folder (Obsidian optional) and the local knowledge library.</p>
       </div>
       <a href="architecture-diagram.svg" class="btn-github">Raw SVG</a>
     </div>
@@ -44,7 +44,7 @@
     <div class="diagram-card">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 448" role="img" aria-labelledby="arch-title arch-desc">
         <title id="arch-title">reels-wiki Core Pipeline Architecture</title>
-        <desc id="arch-desc">Flow from six capture surfaces through O(1) media ID deduplication, the 3-stage cost-aware extraction waterfall, raw JSON artifact storage, LLM synthesis filtering, and atomic Obsidian 3-layer vault writes.</desc>
+        <desc id="arch-desc">Flow from six capture surfaces through O(1) media ID deduplication, the 3-stage cost-aware extraction waterfall, raw JSON artifact storage, LLM synthesis filtering, and note export to any folder (Obsidian optional).</desc>
         <defs>
           <style>
             .diag-bg { fill: var(--bg-page); }
@@ -108,7 +108,7 @@
           <text class="diag-kicker diag-kicker-accent" x="300" y="76">DEDUPE GATE</text>
           <text class="diag-title" x="300" y="98">O(1) Media ID Index</text>
           <text class="diag-mono" x="300" y="119">sources/.reels_index.json</text>
-          <text class="diag-mono" x="300" y="135">inbox/reels-queue.jsonl</text>
+          <text class="diag-mono" x="300" y="135">sources/.reels_queue.sqlite</text>
           <text class="diag-sub" x="300" y="156">Shortcode · yt_&lt;id&gt; · tt_&lt;id&gt;</text>
         </g>
 
@@ -158,10 +158,10 @@
 
         <g>
           <rect class="diag-node-ok" x="28" y="234" width="280" height="112" rx="10" />
-          <text class="diag-kicker diag-kicker-ok" x="44" y="256">3-LAYER OBSIDIAN VAULT</text>
-          <text class="diag-title" x="44" y="278">Atomic Note &amp; Wiki Sync</text>
+          <text class="diag-kicker diag-kicker-ok" x="44" y="256">NOTE EXPORT · ANY FOLDER</text>
+          <text class="diag-title" x="44" y="278">Notes &amp; Knowledge Library</text>
           <text class="diag-mono" x="44" y="299">&lt;folder&gt;/&lt;slug&gt;.md</text>
-          <text class="diag-mono" x="44" y="315">_index.md · _log.md · digests/</text>
+          <text class="diag-mono" x="44" y="315">library.sqlite · Obsidian optional</text>
           <text class="diag-sub" x="44" y="334">SHA-256 hash + link safe</text>
         </g>
       </svg>

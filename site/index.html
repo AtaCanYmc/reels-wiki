@@ -12,23 +12,26 @@
       }
     } catch {}
   </script>
-  <title>reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge</title>
-  <meta name="description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
+  <title>reels-wiki | Your saved Reels, Shorts and TikToks, turned into knowledge you can trust</title>
+  <meta name="description" content="Open-source, local-first knowledge engine. reels-wiki turns saved Instagram Reels, YouTube Shorts and TikTok videos into structured, searchable knowledge that points back to its evidence. Works with any folder; Obsidian is optional." />
   <meta name="robots" content="index, follow" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b12" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f6f3" />
   <link rel="canonical" href="https://atacanymc.github.io/reels-wiki/" />
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
-  <link rel="apple-touch-icon" href="favicon.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge" />
-  <meta property="og:description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
+  <meta property="og:site_name" content="reels-wiki" />
+  <meta property="og:title" content="reels-wiki | Saved short videos, turned into knowledge you can trust" />
+  <meta property="og:description" content="Open-source, local-first knowledge engine for saved Reels, Shorts and TikToks. Structured, searchable, evidence-backed. Obsidian optional." />
   <meta property="og:url" content="https://atacanymc.github.io/reels-wiki/" />
   <meta property="og:image" content="https://raw.githubusercontent.com/AtaCanYmc/reels-wiki/main/assets/logo.png" />
 
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge" />
-  <meta name="twitter:description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
+  <meta name="twitter:title" content="reels-wiki | Saved short videos, turned into knowledge you can trust" />
+  <meta name="twitter:description" content="Open-source, local-first knowledge engine for saved Reels, Shorts and TikToks. Structured, searchable, evidence-backed. Obsidian optional." />
   <meta name="twitter:image" content="https://raw.githubusercontent.com/AtaCanYmc/reels-wiki/main/assets/logo.png" />
 
   <script type="application/ld+json">
@@ -36,14 +39,15 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "reels-wiki",
-      "description": "Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional.",
+      "description": "Open-source, local-first knowledge engine that turns saved Instagram Reels, YouTube Shorts and TikTok videos into structured, searchable, evidence-backed knowledge. Works with any folder; Obsidian is optional.",
       "url": "https://atacanymc.github.io/reels-wiki/",
       "codeRepository": "https://github.com/AtaCanYmc/reels-wiki",
       "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS, Linux, Windows",
       "programmingLanguage": "Python",
-      "softwareVersion": "0.1.3",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
       "author": {
         "@type": "Person",
         "name": "Atacan YMC",
@@ -54,38 +58,33 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="index.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="site-header">
     <div class="container nav-bar">
-      <a href="#" class="brand">
-        <img
-          src="../assets/logo.png"
-          alt="reels-wiki logo"
-          width="28"
-          height="28"
-          fetchpriority="high"
-          class="brand-logo"
-          onerror="this.style.display='none';"
-        />
-        <span>reels-wiki</span>
+      <a href="#top" class="brand" aria-label="reels-wiki home">
+        <img src="logo.png" alt="" width="28" height="28" class="brand-logo" />
+        <span class="brand-name">reels-wiki</span>
         <span class="brand-tag">v0.1.5</span><!-- x-release-please-version -->
       </a>
 
-      <nav class="nav-links" aria-label="Primary sections">
-        <a href="#pipeline" data-i18n="nav.pipeline">Pipeline</a>
-        <a href="#sandbox" data-i18n="nav.sandbox">Interactive Sandbox</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#how" data-i18n="nav.how">How it works</a>
+        <a href="#evidence" data-i18n="nav.evidence">Evidence</a>
+        <a href="#sandbox" data-i18n="nav.sandbox">Walkthroughs</a>
         <a href="#interfaces" data-i18n="nav.interfaces">Interfaces</a>
-        <a href="#guardrails" data-i18n="nav.guardrails">Vault Rules</a>
-        <a href="#quickstart" data-i18n="nav.quickstart">Quick Start</a>
+        <a href="#status" data-i18n="nav.status">Status</a>
         <a href="#docs" data-i18n="nav.docs">Docs</a>
       </nav>
 
       <div class="nav-actions">
-        <select id="langSelect" class="lang-select" aria-label="Language">
+        <label class="sr-only" for="langSelect">Language</label>
+        <select id="langSelect" class="lang-select">
           <option value="en">EN</option>
           <option value="tr">TR</option>
           <option value="fr">FR</option>
@@ -93,249 +92,295 @@
           <option value="es">ES</option>
         </select>
 
-        <button id="themeToggle" type="button" class="icon-btn" aria-live="off">
+        <button id="themeToggle" type="button" class="icon-btn">
           <span class="theme-opt-dark">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-            </svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
             <span class="sr-only">Switch to dark theme</span>
           </span>
           <span class="theme-opt-light">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-            </svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
             <span class="sr-only">Switch to light theme</span>
           </span>
         </button>
 
-        <a
-          href="https://github.com/AtaCanYmc/reels-wiki"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn-github"
-        >
-          GitHub
+        <a href="https://github.com/AtaCanYmc/reels-wiki" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          <span>GitHub</span>
         </a>
       </div>
     </div>
   </header>
 
-  <main>
-    <section class="hero">
+  <main id="main">
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top">
+      <div class="hero-glow" aria-hidden="true"></div>
       <div class="container hero-grid">
-        <div>
-          <h1 data-i18n="hero.title">Turn Saved Short-Form Videos into Knowledge You Can Find Again</h1>
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="dot" aria-hidden="true"></span>
+            <span data-i18n="hero.eyebrow">Open source · MIT · Local-first</span>
+          </p>
+          <h1 class="display">
+            <span data-i18n="hero.title1">Your saved videos,</span>
+            <em data-i18n="hero.title2">finally worth saving.</em>
+          </h1>
           <p class="hero-lead" data-i18n="hero.lead">
-            A local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos from captions, speech transcripts, and on-screen text, and keeps it as deduplicated, evidence-backed Markdown notes in any folder. Obsidian is supported, not required.
+            reels-wiki is a personal knowledge engine for the short videos you save and never watch again. It reads Instagram Reels, YouTube Shorts and TikToks, pulls out what was actually said and shown, and keeps it as structured, searchable knowledge on your own machine, with a trail back to the source.
           </p>
 
           <div class="hero-actions">
-            <a href="#sandbox" class="btn-primary" data-i18n="hero.ctaSandbox">Inspect Live Sandbox</a>
-            <a
-              href="https://youtu.be/olA_FnqwgkY"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn-github"
-              data-i18n="hero.ctaDemo"
-            >
-              Watch Demo Video
-            </a>
-
-            <div class="install-box">
-              <code id="install-cmd">pip install reels-wiki</code>
-              <span class="copy">
-                <button
-                  type="button"
-                  class="copy-button"
-                  command="--copy"
-                  commandfor="install-cmd"
-                  aria-label="Copy PyPI install command"
-                >
-                  <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
-                  <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
-                </button>
-                <span class="copy-tip" role="status"></span>
-              </span>
-            </div>
-
-            <div class="install-box">
-              <code id="brew-cmd">brew install AtaCanYmc/tap/reels-wiki</code>
-              <span class="copy">
-                <button
-                  type="button"
-                  class="copy-button"
-                  command="--copy"
-                  commandfor="brew-cmd"
-                  aria-label="Copy Homebrew install command"
-                >
-                  <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
-                  <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
-                </button>
-                <span class="copy-tip" role="status"></span>
-              </span>
-            </div>
+            <a href="#quickstart" class="btn btn-primary" data-i18n="hero.ctaStart">Get started</a>
+            <a href="#sandbox" class="btn btn-ghost" data-i18n="hero.ctaSandbox">See real walkthroughs</a>
           </div>
 
-          <div class="surface-strip" aria-label="Supported interfaces">
-            <span class="surface-chip">Python SDK: reels_wiki</span>
-            <span class="surface-chip">CLI: reels-sync</span>
-            <span class="surface-chip">MCP: reels-wiki-mcp</span>
-            <span class="surface-chip">Bot: reels-wiki-telegram</span>
-            <span class="surface-chip">HTTP / Extension: reels-sync serve</span>
-            <span class="surface-chip">Platforms: Reels / Shorts / TikTok</span>
-            <span class="surface-chip">Skill: SKILL.md</span>
+          <div class="install-box">
+            <span class="prompt" aria-hidden="true">$</span>
+            <code id="install-cmd">pip install reels-wiki</code>
+            <span class="copy">
+              <button type="button" class="copy-button" command="--copy" commandfor="install-cmd" aria-label="Copy install command">
+                <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
+                <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
+              </button>
+              <span class="copy-tip" role="status"></span>
+            </span>
           </div>
+
+          <ul class="hero-proof" aria-label="Highlights">
+            <li data-i18n="hero.proof1">No hosted backend</li>
+            <li data-i18n="hero.proof2">Plain files in any folder</li>
+            <li data-i18n="hero.proof3">Obsidian optional</li>
+            <li data-i18n="hero.proof4">Runs fully local with Ollama</li>
+          </ul>
         </div>
 
-        <aside class="hero-panel" aria-label="Pipeline architecture summary">
-          <h2 class="hero-panel-title" data-i18n="hero.panelTitle">4-Stage Pipeline</h2>
-          <ol class="flow-list">
-            <li class="flow-item">
-              <span class="flow-num">01</span>
-              <div>
-                <strong>O(1) Media ID Gate</strong>
-                <span>Normalizes Instagram shortcodes, YouTube Shorts (<code>yt_&lt;id&gt;</code>), and TikTok (<code>tt_&lt;id&gt;</code>); tracks state in the SQLite queue <code>sources/.reels_queue.sqlite</code> with a <code>sources/.reels_index.json</code> mirror.</span>
+        <!-- Product visual: source -> knowledge, illustrative -->
+        <figure class="hero-visual" aria-label="Illustration of a saved video turned into a knowledge note">
+          <div class="window">
+            <div class="window-bar">
+              <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="win-title">ideas/redis-cache-stampede-prevention.md</span>
+            </div>
+            <div class="window-body">
+              <div class="src-row">
+                <span class="src-thumb" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+                </span>
+                <div class="src-meta">
+                  <span class="src-platform">Instagram Reel</span>
+                  <code>DEMO0000001</code>
+                </div>
+                <span class="chip chip-ok">processed</span>
               </div>
-            </li>
-            <li class="flow-item">
-              <span class="flow-num">02</span>
-              <div>
-                <strong>Cost-Aware Waterfall</strong>
-                <span>Starts with <code>yt-dlp</code> metadata; runs Whisper or Gemini Vision only when extracted text falls below threshold.</span>
+
+              <h3 class="note-title">Redis Cache Stampede Prevention</h3>
+              <div class="note-tags"><span>#redis</span><span>#caching</span><span>#backend</span></div>
+
+              <p class="note-label">Core insight</p>
+              <p class="note-text">Prevent cache stampedes on hot keys by pairing randomized TTL jitter with single-flight locking.</p>
+
+              <p class="note-label">Evidence</p>
+              <ul class="evidence-list">
+                <li><span class="ev-mod">caption</span><span class="ev-text">“…add jitter to every TTL so hot keys never expire together…”</span></li>
+                <li><span class="ev-mod">transcript</span><span class="ev-time">00:12</span><span class="ev-text">“only one request rebuilds the value, the rest wait”</span></li>
+                <li><span class="ev-mod">frame OCR</span><span class="ev-time">00:31</span><span class="ev-text"><code>SET key val NX PX 3000</code></span></li>
+              </ul>
+
+              <div class="note-mine">
+                <p class="note-label">My notes</p>
+                <p class="note-text muted">Anything you write outside the generated block is never overwritten on reprocess.</p>
               </div>
-            </li>
-            <li class="flow-item">
-              <span class="flow-num">03</span>
-              <div>
-                <strong>Noise Filter &amp; Synthesis</strong>
-                <span>Applies <code>AtomicNoteSynthesis</code>, drops low-signal clips, and repairs invalid JSON with optional fallback provider.</span>
-              </div>
-            </li>
-            <li class="flow-item">
-              <span class="flow-num">04</span>
-              <div>
-                <strong>Atomic Vault Write</strong>
-                <span>Enforces allowed folders, ASCII slugs, valid wikilinks, and idempotent updates to <code>_index.md</code> and <code>_log.md</code>.</span>
-              </div>
-            </li>
-          </ol>
-        </aside>
+            </div>
+          </div>
+          <figcaption class="visual-caption">
+            Illustrative. Title and insight come from the bundled offline demo; the evidence rows show what the opt-in timed-evidence mode records.
+          </figcaption>
+        </figure>
+      </div>
+
+      <div class="container platforms" aria-label="Supported sources">
+        <span class="platforms-label" data-i18n="hero.works">Works with what you already save</span>
+        <ul>
+          <li>Instagram Reels &amp; posts</li>
+          <li>YouTube Shorts</li>
+          <li>TikTok</li>
+          <li>Instagram saved-posts export</li>
+        </ul>
       </div>
     </section>
 
-    <section id="pipeline" class="section section-alt">
+    <!-- ============ PROBLEM / VALUE ============ -->
+    <section class="section section-tight">
+      <div class="container value-grid">
+        <div class="value-intro">
+          <p class="kicker" data-i18n="value.kicker">Why it exists</p>
+          <h2 class="h2" data-i18n="value.title">The best ideas you saw this year are buried in a feed.</h2>
+        </div>
+        <div class="value-cards">
+          <article class="value-card">
+            <h3>Saved is not learned</h3>
+            <p>A “Save” button is a bookmark into an app you do not control. The knowledge stays locked in video, ranked by an algorithm, and gone if the post is.</p>
+          </article>
+          <article class="value-card">
+            <h3>Summaries are not proof</h3>
+            <p>An AI summary you cannot check is a guess. reels-wiki keeps the caption, transcript and on-screen text it worked from, so every note can be traced and reprocessed.</p>
+          </article>
+          <article class="value-card">
+            <h3>Your notes, your format</h3>
+            <p>Plain Markdown and SQLite on your disk. Use any folder, use Obsidian, or skip notes entirely and query the library from the CLI, MCP or HTTP.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ HOW IT WORKS ============ -->
+    <section id="how" class="section section-alt">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="pipeline.kicker">Cost-Aware Extraction</span>
-          <h2 data-i18n="pipeline.title">Escalates to audio and vision only when text is missing</h2>
-          <p class="section-desc">
-            <span data-i18n="pipeline.desc1">Every item runs through configurable multimodal extraction modes (`fast`, `balanced`, `deep`, `offline`, `custom`). Extracted payloads and timestamped evidence are stored in</span> <code>sources/reels/&lt;shortcode&gt;.json</code><span data-i18n="pipeline.desc2">, and raw media files never enter the vault.</span>
-          </p>
-        </div>
+        <header class="section-header">
+          <p class="kicker" data-i18n="how.kicker">How it works</p>
+          <h2 class="h2" data-i18n="how.title">Capture once. Extract carefully. Find it again.</h2>
+          <p class="section-desc" data-i18n="how.desc">Every entry point feeds the same local queue and pipeline. Paid models only run when cheaper signals are not enough.</p>
+        </header>
 
-        <div class="waterfall-grid">
-          <article class="tier-card">
-            <div>
-              <span class="tier-label">STAGE 1 / METADATA</span>
-              <h3>yt-dlp Metadata &amp; Subtitles</h3>
-              <p>Calls <code>extract_info(download=False)</code> to fetch caption, creator, duration, upload date, and embedded subtitles without downloading video.</p>
-            </div>
-            <div class="tier-meta">
-              <span>Stop threshold</span>
-              <strong>caption &ge; 150 chars</strong>
-            </div>
-          </article>
+        <ol class="steps">
+          <li class="step">
+            <span class="step-num">01</span>
+            <h3>Capture</h3>
+            <p>Send a link from the browser extension, a Telegram bot, the CLI or an MCP client, or backfill a whole Instagram saved-posts export. Each video is normalized to one ID and deduplicated before anything runs.</p>
+            <p class="step-foot"><code>reels-sync ingest &lt;url&gt;</code></p>
+          </li>
+          <li class="step">
+            <span class="step-num">02</span>
+            <h3>Extract</h3>
+            <p>A cost-aware waterfall: captions and subtitles first through <code>yt-dlp</code>, Whisper speech-to-text only when text is thin, and vision OCR on a few frames only when both are. Video and audio never land in your notes.</p>
+            <p class="step-foot">Groq · Gemini · local faster-whisper</p>
+          </li>
+          <li class="step">
+            <span class="step-num">03</span>
+            <h3>Distill</h3>
+            <p>An LLM turns the extracted text into an atomic note or knowledge items. Its output is treated as untrusted: folders, tags and wikilinks are checked against what really exists before a byte is written.</p>
+            <p class="step-foot">Groq · Gemini · Ollama</p>
+          </li>
+          <li class="step">
+            <span class="step-num">04</span>
+            <h3>Find</h3>
+            <p>Search notes and the knowledge library, curate your inbox in a terminal review, and get topic digests. Agents can read the same library through a read-only MCP server or the local <code>/v1</code> API.</p>
+            <p class="step-foot"><code>reels-sync library search "ttl jitter"</code></p>
+          </li>
+        </ol>
 
-          <article class="tier-card">
-            <div>
-              <span class="tier-label">STAGE 2 / AUDIO FALLBACK</span>
-              <h3>Whisper Speech-to-Text</h3>
-              <p>Runs only when caption length is under <code>min_caption_chars</code> and no usable subtitles exist. Uses Groq <code>whisper-large-v3-turbo</code> or local <code>faster-whisper</code>.</p>
-            </div>
-            <div class="tier-meta">
-              <span>Stop threshold</span>
-              <strong>transcript &ge; 40 chars</strong>
-            </div>
-          </article>
-
-          <article class="tier-card">
-            <div>
-              <span class="tier-label">STAGE 3 / VISION OCR</span>
-              <h3>Gemini 2.5 Flash Frames</h3>
-              <p>Extracts 4 evenly spaced frames via <code>ffmpeg</code> when both caption and transcript remain short, then reads on-screen code, slides, or diagrams.</p>
-            </div>
-            <div class="tier-meta">
-              <span>Empty guard</span>
-              <strong>skip before LLM</strong>
-            </div>
-          </article>
-        </div>
-        <figure class="diagram-frame" style="margin-top: 2rem;">
-          <img
-            src="architecture-diagram.svg"
-            alt="reels-wiki Core Pipeline Architecture"
-            loading="lazy"
-            style="width:100%;height:auto;border-radius:12px;border:1px solid var(--border-default);"
-          />
-          <figcaption style="margin-top: 0.6rem; font-size: 0.875rem; color: var(--ink-secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-            <span>Core Pipeline Architecture: six capture surfaces, SQLite Queue Engine V2, multimodal extraction, LLM filter, and 3-layer vault sync.</span>
-            <a href="architecture-diagram.html" style="color: var(--accent); font-weight: 600;">Open full-size schematic</a>
+        <figure class="diagram-frame">
+          <img src="architecture-diagram.svg" alt="reels-wiki pipeline architecture: capture surfaces, SQLite queue, multimodal extraction, LLM filter and note export" loading="lazy" width="960" height="448" />
+          <figcaption>
+            <span>Pipeline architecture: capture surfaces, SQLite queue, cost-aware extraction, validated synthesis, export.</span>
+            <a href="architecture-diagram.html">Open full-size schematic →</a>
           </figcaption>
         </figure>
       </div>
     </section>
 
-    <section id="sandbox" class="section">
-      <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="sandbox.kicker">Verified Walkthroughs</span>
-          <h2 data-i18n="sandbox.title">Trace real Reels, Shorts &amp; TikTok videos through the pipeline</h2>
-          <p class="section-desc">
-            <span data-i18n="sandbox.desc1">Select one of the six tested URLs from</span> <code>docs/example-walkthrough.md</code> <span data-i18n="sandbox.desc2">to inspect URL normalization, stage routing, and verified output behavior.</span>
-          </p>
+    <!-- ============ EVIDENCE ============ -->
+    <section id="evidence" class="section">
+      <div class="container split">
+        <div>
+          <p class="kicker" data-i18n="evidence.kicker">Evidence, not vibes</p>
+          <h2 class="h2" data-i18n="evidence.title">Every claim can point back to the moment it came from.</h2>
+          <p class="section-desc" data-i18n="evidence.desc">reels-wiki stores what it extracted next to what it concluded. You can reprocess with a better model tomorrow without downloading anything again.</p>
+
+          <ul class="feature-list">
+            <li>
+              <strong>Stored source artifacts.</strong>
+              Caption, transcript and OCR text are saved as JSON under <code>sources/reels/</code>. <code>reels-sync reprocess</code> rebuilds notes offline from them.
+            </li>
+            <li>
+              <strong>Evidence IDs and modality.</strong>
+              <span class="badge badge-exp">Opt-in · experimental</span>
+              With the knowledge contract, each item cites deterministic evidence IDs that record whether the text came from a caption, subtitle, transcript or frame.
+            </li>
+            <li>
+              <strong>Timestamps.</strong>
+              <span class="badge badge-exp">Opt-in · experimental</span>
+              Timed evidence keeps subtitle cue times, Whisper segment times and per-frame vision results, so a claim can say <em>where</em> in the video it was heard or seen.
+            </li>
+            <li>
+              <strong>Guards against made-up details.</strong>
+              <span class="badge badge-exp">Opt-in · experimental</span>
+              Numbers, times and URLs that do not appear in the cited evidence are flagged for review instead of silently kept.
+            </li>
+            <li>
+              <strong>Your edits survive.</strong>
+              Generated content lives between markers. Everything else in the note is yours and is never overwritten.
+            </li>
+          </ul>
+          <p class="fine-print">Experimental features are off by default, covered by automated tests, and so far checked against stub providers rather than live models. See the <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/release-capabilities.md" target="_blank" rel="noopener noreferrer">capability manifest</a> for the exact status of each.</p>
         </div>
 
-        <div class="scenario-bar" role="group" aria-label="Sample Reel scenarios">
-          <button type="button" class="scenario-btn" data-scenario="df44" aria-pressed="true">1. Df44o7WhunQ (Long Caption)</button>
-          <button type="button" class="scenario-btn" data-scenario="df2j" aria-pressed="false">2. Df2jr_RN9gb (Short CTA)</button>
-          <button type="button" class="scenario-btn" data-scenario="ddyn" aria-pressed="false">3. DdYn6ekug5W (Headline Only)</button>
-          <button type="button" class="scenario-btn" data-scenario="dgnt" aria-pressed="false">4. DgNTHLDg9X5 (10 Free Tools)</button>
-          <button type="button" class="scenario-btn" data-scenario="ytvp" aria-pressed="false">5. yt_VpW4T7e34EI (YouTube Short)</button>
-          <button type="button" class="scenario-btn" data-scenario="tt76" aria-pressed="false">6. tt_7684682826159049991 (TikTok)</button>
+        <div class="code-shell code-shell-lg">
+          <div class="code-header">
+            <span>knowledge item (illustrative)</span>
+          </div>
+          <pre class="code-body" tabindex="0"><code><span class="tk-p">{</span>
+  <span class="tk-k">"kind"</span>: <span class="tk-s">"technique"</span>,
+  <span class="tk-k">"assertion"</span>: <span class="tk-s">"source_claim"</span>,
+  <span class="tk-k">"title"</span>: <span class="tk-s">"TTL jitter on hot cache keys"</span>,
+  <span class="tk-k">"statement"</span>: <span class="tk-s">"Randomize expiry so hot keys never expire together."</span>,
+  <span class="tk-k">"evidence_ids"</span>: [<span class="tk-s">"ev_3f9c…"</span>, <span class="tk-s">"ev_a71d…"</span>]
+<span class="tk-p">}</span>
+
+<span class="tk-c">// resolved from stored evidence, never from the model</span>
+<span class="tk-p">{</span>
+  <span class="tk-k">"id"</span>: <span class="tk-s">"ev_3f9c…"</span>,
+  <span class="tk-k">"modality"</span>: <span class="tk-s">"transcript"</span>,
+  <span class="tk-k">"timing_source"</span>: <span class="tk-s">"whisper"</span>,
+  <span class="tk-k">"start_ms"</span>: <span class="tk-n">12400</span>, <span class="tk-k">"end_ms"</span>: <span class="tk-n">16000</span>,
+  <span class="tk-k">"text"</span>: <span class="tk-s">"only one request rebuilds the value, the rest wait"</span>
+<span class="tk-p">}</span></code></pre>
+          <p class="code-note">Trimmed for display. The model may only cite evidence IDs; quotes and times are filled in from what was actually extracted.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SANDBOX ============ -->
+    <section id="sandbox" class="section section-alt">
+      <div class="container">
+        <header class="section-header">
+          <p class="kicker" data-i18n="sandbox.kicker">Verified walkthroughs</p>
+          <h2 class="h2" data-i18n="sandbox.title">Trace real videos through the pipeline.</h2>
+          <p class="section-desc">
+            <span data-i18n="sandbox.desc1">Six tested URLs from</span> <code>docs/example-walkthrough.md</code><span data-i18n="sandbox.desc2">. See how each was normalized, which stages ran, and what was stored.</span>
+          </p>
+        </header>
+
+        <div class="scenario-bar" role="group" aria-label="Sample scenarios">
+          <button type="button" class="scenario-btn" data-scenario="df44" aria-pressed="true"><span>Reel</span>Long caption</button>
+          <button type="button" class="scenario-btn" data-scenario="df2j" aria-pressed="false"><span>Reel</span>Short CTA</button>
+          <button type="button" class="scenario-btn" data-scenario="ddyn" aria-pressed="false"><span>Reel</span>Headline only</button>
+          <button type="button" class="scenario-btn" data-scenario="dgnt" aria-pressed="false"><span>Reel</span>10 free tools</button>
+          <button type="button" class="scenario-btn" data-scenario="ytvp" aria-pressed="false"><span>Shorts</span>YouTube Short</button>
+          <button type="button" class="scenario-btn" data-scenario="tt76" aria-pressed="false"><span>TikTok</span>TikTok video</button>
         </div>
 
         <div class="sandbox-grid">
           <div class="trace-stack">
-            <div class="trace-card">
+            <div class="trace-card trace-input">
               <div class="trace-label">
                 <span>Incoming URL</span>
-                <span id="simShortcode">Df44o7WhunQ</span>
+                <code id="simShortcode">Df44o7WhunQ</code>
               </div>
               <p class="trace-body"><code id="simRawUrl"></code></p>
-              <p class="trace-body">Canonical: <code id="simCanonicalUrl"></code></p>
+              <p class="trace-body">Canonical <code id="simCanonicalUrl"></code></p>
             </div>
 
             <div id="traceStage1" class="trace-card" data-active="true">
-              <div class="trace-label">
-                <span>1. yt-dlp Metadata</span>
-                <span id="traceStage1Badge">EXECUTED</span>
-              </div>
+              <div class="trace-label"><span>1 · Metadata &amp; subtitles</span><span id="traceStage1Badge" class="trace-badge">EXECUTED</span></div>
               <p id="traceStage1Text" class="trace-body"></p>
             </div>
-
             <div id="traceStage2" class="trace-card" data-active="false">
-              <div class="trace-label">
-                <span>2. Whisper Audio</span>
-                <span id="traceStage2Badge">SKIPPED</span>
-              </div>
+              <div class="trace-label"><span>2 · Whisper audio</span><span id="traceStage2Badge" class="trace-badge">SKIPPED</span></div>
               <p id="traceStage2Text" class="trace-body"></p>
             </div>
-
             <div id="traceStage3" class="trace-card" data-active="false">
-              <div class="trace-label">
-                <span>3. Gemini Vision OCR</span>
-                <span id="traceStage3Badge">SKIPPED</span>
-              </div>
+              <div class="trace-label"><span>3 · Vision OCR</span><span id="traceStage3Badge" class="trace-badge">SKIPPED</span></div>
               <p id="traceStage3Text" class="trace-body"></p>
             </div>
           </div>
@@ -344,13 +389,7 @@
             <div class="code-header">
               <span id="simOutputPath">sources/reels/Df44o7WhunQ.json</span>
               <span class="copy">
-                <button
-                  type="button"
-                  class="copy-button copy-button-dark"
-                  command="--copy"
-                  commandfor="simOutputContent"
-                  aria-label="Copy sandbox output"
-                >
+                <button type="button" class="copy-button" command="--copy" commandfor="simOutputContent" aria-label="Copy walkthrough output">
                   <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                   <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                 </button>
@@ -363,81 +402,65 @@
       </div>
     </section>
 
-    <section id="interfaces" class="section section-alt">
+    <!-- ============ INTERFACES ============ -->
+    <section id="interfaces" class="section">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="interfaces.kicker">Six Interfaces</span>
-          <h2 data-i18n="interfaces.title">Run from terminal, browser extension, MCP client, Python script, or Telegram</h2>
-          <p class="section-desc" data-i18n="interfaces.desc">
-            Every entry point shares the same queue, deduplication index, and vault writer. Use arrow keys or click a tab to inspect each interface.
-          </p>
-        </div>
+        <header class="section-header">
+          <p class="kicker" data-i18n="interfaces.kicker">Interfaces</p>
+          <h2 class="h2" data-i18n="interfaces.title">Use it from wherever you already work.</h2>
+          <p class="section-desc" data-i18n="interfaces.desc">One queue, one library, many doors. Pick a tab, or use the arrow keys.</p>
+        </header>
 
         <div class="tabs">
           <div class="tablist" role="tablist" aria-label="reels-wiki interfaces">
-            <button type="button" role="tab" id="tab-cli" aria-selected="true" tabindex="0">CLI (reels-sync)</button>
-            <button type="button" role="tab" id="tab-mcp" aria-selected="false" tabindex="-1">MCP Server</button>
-            <button type="button" role="tab" id="tab-sdk" aria-selected="false" tabindex="-1">Python SDK</button>
-            <button type="button" role="tab" id="tab-telegram" aria-selected="false" tabindex="-1">Telegram Bot</button>
-            <button type="button" role="tab" id="tab-skill" aria-selected="false" tabindex="-1">SKILL.md</button>
+            <button type="button" role="tab" id="tab-cli" aria-selected="true" tabindex="0">CLI</button>
+            <button type="button" role="tab" id="tab-mcp" aria-selected="false" tabindex="-1">MCP</button>
+            <button type="button" role="tab" id="tab-http" aria-selected="false" tabindex="-1">HTTP &amp; extension</button>
+            <button type="button" role="tab" id="tab-sdk" aria-selected="false" tabindex="-1">Python</button>
+            <button type="button" role="tab" id="tab-telegram" aria-selected="false" tabindex="-1">Telegram</button>
           </div>
 
           <div class="tabpanels">
             <div role="tabpanel" id="panel-cli" aria-labelledby="tab-cli" tabindex="0">
               <div class="code-shell">
                 <div class="code-header">
-                  <span>CLI commands (global flags appear before subcommand)</span>
+                  <span>reels-sync</span>
                   <span class="copy">
-                    <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="code-cli" aria-label="Copy CLI commands">
+                    <button type="button" class="copy-button" command="--copy" commandfor="code-cli" aria-label="Copy CLI commands">
                       <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                       <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                     </button>
                     <span class="copy-tip" role="status"></span>
                   </span>
                 </div>
-                <pre class="code-body" tabindex="0"><code id="code-cli"># Interactive setup wizard (creates config.yaml + .env)
+                <pre class="code-body" tabindex="0"><code id="code-cli"><span class="tk-c"># Guided setup, then check Python, ffmpeg, cookies and keys</span>
 reels-sync init
-
-# Verify Python, ffmpeg, cookies, API keys, and vault permissions
 reels-sync doctor
 
-# Enqueue Instagram Reels, YouTube Shorts, or TikTok URLs
-reels-sync ingest "https://www.instagram.com/reel/DAbCdEfGhIj/?igsh=xyz"
-reels-sync ingest "https://www.youtube.com/shorts/dQw4w9WgXcQ"
-
-# Import saved_posts.json from an Instagram export
+<span class="tk-c"># Capture a Reel, Short or TikTok, or backfill your Instagram saves</span>
+reels-sync ingest "https://www.youtube.com/shorts/VpW4T7e34EI"
 reels-sync import-ig ~/Downloads/instagram-export/ --reels-only
 
-# Start 8-endpoint HTTP daemon (/health, /stats, /queue, /search, /ingest, /process, /reprocess, /digest)
-reels-sync serve
-
-# Preview pending items without spending API calls
+<span class="tk-c"># Preview for free, then process</span>
 reels-sync process --dry-run
+reels-sync process --limit 10 --workers 4
 
-# Extract, synthesize, and update _index.md + _log.md
-reels-sync process --limit 10 --workers 4 --retry-failed
-
-# Generate a weekly or topic-scoped knowledge digest
+<span class="tk-c"># Find, curate and summarize</span>
+reels-sync search "ffmpeg framing"
+reels-sync review --limit 10
 reels-sync digest --days 30 --tag ai-agents
 
-# Hybrid search (keyword + local Ollama/fastembed index) &amp; inbox curation
-reels-sync search "ffmpeg framing" --backend ollama
-reels-sync review --limit 10
-
-# Re-synthesize from sources/reels/&lt;shortcode&gt;.json offline
-reels-sync reprocess DAbCdEfGhIj
-
-# Queue counts, extraction stages, and LLM token usage JSON
-reels-sync --json stats</code></pre>
+<span class="tk-c"># Rebuild notes offline from stored artifacts</span>
+reels-sync reprocess --all</code></pre>
               </div>
             </div>
 
             <div role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp" hidden="until-found">
               <div class="code-shell">
                 <div class="code-header">
-                  <span>MCP server stdio configuration</span>
+                  <span>MCP client config (stdio)</span>
                   <span class="copy">
-                    <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="code-mcp" aria-label="Copy MCP config">
+                    <button type="button" class="copy-button" command="--copy" commandfor="code-mcp" aria-label="Copy MCP config">
                       <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                       <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                     </button>
@@ -447,35 +470,56 @@ reels-sync --json stats</code></pre>
                 <pre class="code-body" tabindex="0"><code id="code-mcp">{
   "mcpServers": {
     "reels-wiki": {
-      "command": "/path/to/reels-wiki/.venv/bin/reels-wiki-mcp",
-      "env": {
-        "REELS_WIKI_CONFIG": "/path/to/reels-wiki/config.yaml"
-      }
+      "command": "reels-wiki-mcp",
+      "env": { "REELS_WIKI_CONFIG": "/path/to/config.yaml" }
     }
   }
-}
-
-// Tools: enqueue_reel, import_ig_export, process_reels_queue, get_queue_stats, reprocess_reel, search_vault_notes</code></pre>
+}</code></pre>
               </div>
+              <p class="panel-note">Read-only by default: <code>get_queue_stats</code>, <code>search_vault_notes</code>, <code>search_library</code>, <code>get_library_source</code>, <code>get_library_item</code>. Write tools (<code>enqueue_reel</code>, <code>import_ig_export</code>, <code>process_reels_queue</code>, <code>reprocess_reel</code>) need <code>mcp.write_tools: true</code>. Install with <code>pip install "reels-wiki[mcp]"</code>.</p>
             </div>
 
-            <div role="tabpanel" id="panel-sdk" aria-labelledby="tab-sdk" hidden="until-found">
+            <div role="tabpanel" id="panel-http" aria-labelledby="tab-http" hidden="until-found">
               <div class="code-shell">
                 <div class="code-header">
-                  <span>Python SDK usage</span>
+                  <span>Local HTTP server</span>
                   <span class="copy">
-                    <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="code-sdk" aria-label="Copy Python SDK snippet">
+                    <button type="button" class="copy-button" command="--copy" commandfor="code-http" aria-label="Copy HTTP commands">
                       <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                       <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                     </button>
                     <span class="copy-tip" role="status"></span>
                   </span>
                 </div>
-                <pre class="code-body" tabindex="0"><code id="code-sdk">from reels_wiki import enqueue, load_config, process_queue
+                <pre class="code-body" tabindex="0"><code id="code-http"><span class="tk-c"># Loopback only, prints an API token on start</span>
+reels-sync serve
+
+<span class="tk-c"># Capture routes used by the browser extension and Shortcuts</span>
+curl -H "Authorization: Bearer $TOKEN" -d '{"url": "..."}' http://127.0.0.1:8765/ingest
+
+<span class="tk-c"># Versioned read API over the knowledge library</span>
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/v1/library/search?q=ttl"</code></pre>
+              </div>
+              <p class="panel-note">The <a href="https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc" target="_blank" rel="noopener noreferrer">reels-wiki Capture extension</a> and the Obsidian plugin only talk to this local server. Nothing is sent to a reels-wiki cloud, because there is none.</p>
+            </div>
+
+            <div role="tabpanel" id="panel-sdk" aria-labelledby="tab-sdk" hidden="until-found">
+              <div class="code-shell">
+                <div class="code-header">
+                  <span>Python SDK</span>
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="code-sdk" aria-label="Copy Python snippet">
+                      <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
+                      <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                </div>
+                <pre class="code-body" tabindex="0"><code id="code-sdk"><span class="tk-k">from</span> reels_wiki <span class="tk-k">import</span> enqueue, load_config, process_queue
 
 cfg = load_config()
-enqueue("https://www.instagram.com/reel/DAbCdEfGhIj/", "script", vault=cfg.vault_path)
-summary = process_queue(cfg, limit=3)
+enqueue(<span class="tk-s">"https://www.instagram.com/reel/DAbCdEfGhIj/"</span>, <span class="tk-s">"script"</span>, vault=cfg.vault_path)
+summary = process_queue(cfg, limit=<span class="tk-n">3</span>)
 print(summary)</code></pre>
               </div>
             </div>
@@ -483,43 +527,21 @@ print(summary)</code></pre>
             <div role="tabpanel" id="panel-telegram" aria-labelledby="tab-telegram" hidden="until-found">
               <div class="code-shell">
                 <div class="code-header">
-                  <span>Telegram capture bot setup</span>
+                  <span>Telegram capture bot</span>
                   <span class="copy">
-                    <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="code-telegram" aria-label="Copy Telegram bot commands">
+                    <button type="button" class="copy-button" command="--copy" commandfor="code-telegram" aria-label="Copy Telegram commands">
                       <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                       <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                     </button>
                     <span class="copy-tip" role="status"></span>
                   </span>
                 </div>
-                <pre class="code-body" tabindex="0"><code id="code-telegram"># Set TELEGRAM_BOT_TOKEN and numeric TELEGRAM_ALLOWED_CHAT_ID in .env
+                <pre class="code-body" tabindex="0"><code id="code-telegram"><span class="tk-c"># .env: TELEGRAM_BOT_TOKEN and your numeric TELEGRAM_ALLOWED_CHAT_ID</span>
 reels-sync telegram
 
-# Mobile flow:
-# Share Reel -> Telegram -> Your bot
-# The bot rejects all other chat IDs, validates the shortcode,
-# and enqueues it in sources/.reels_queue.sqlite without processing inline.
-# Run `reels-sync process --limit 10` on a schedule to digest.</code></pre>
-              </div>
-            </div>
-
-            <div role="tabpanel" id="panel-skill" aria-labelledby="tab-skill" hidden="until-found">
-              <div class="code-shell">
-                <div class="code-header">
-                  <span>SKILL.md operational guardrails</span>
-                  <span class="copy">
-                    <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="code-skill" aria-label="Copy SKILL.md rules">
-                      <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
-                      <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
-                    </button>
-                    <span class="copy-tip" role="status"></span>
-                  </span>
-                </div>
-                <pre class="code-body" tabindex="0"><code id="code-skill">1. Deduplicate by 11-character shortcode before queuing.
-2. Never copy video or audio files into the notes folder.
-3. Read _CLAUDE.md and _index.md before synthesis to match folders and tags.
-4. Downgrade unmatched wikilinks to "(new note candidate) ..." plain text.
-5. Preserve user edits to status and created frontmatter on forced re-runs.</code></pre>
+<span class="tk-c"># On your phone: Share → Telegram → your bot.</span>
+<span class="tk-c"># Other chats are rejected; links are only queued, never processed inline.</span>
+<span class="tk-c"># Run `reels-sync process` on a schedule (launchd, systemd or Docker).</span></code></pre>
               </div>
             </div>
           </div>
@@ -527,197 +549,226 @@ reels-sync telegram
       </div>
     </section>
 
-    <section id="guardrails" class="section">
+    <!-- ============ LOCAL-FIRST ============ -->
+    <section id="local" class="section section-alt">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="guardrails.kicker">Vault Enforcement</span>
-          <h2 data-i18n="guardrails.title">Validation guarantees before writing to disk</h2>
-          <p class="section-desc" data-i18n="guardrails.desc">
-            Model output is treated as untrusted input and normalized against your vault schema before any file is written.
-          </p>
-        </div>
+        <header class="section-header">
+          <p class="kicker" data-i18n="local.kicker">Local-first by design</p>
+          <h2 class="h2" data-i18n="local.title">Your library lives on your disk. Full stop.</h2>
+          <p class="section-desc" data-i18n="local.desc">Fetching a new video needs the network. Everything after that can stay on your machine.</p>
+        </header>
 
-        <div class="spec-grid">
-          <div class="spec-row">
-            <h3>Dynamic Folder &amp; Tag Discovery</h3>
-            <p>Scans <code>_CLAUDE.md</code>, <code>_index.md</code>, and note frontmatter for allowed folders and <code>#tags</code>. Excludes <code>sources/</code> and <code>inbox/</code> as note destinations.</p>
-          </div>
-          <div class="spec-row">
-            <h3>Zero Dangling Wikilinks</h3>
-            <p>Checks <code>related_wikilinks</code> against real vault note titles and filenames. Unknown targets are rendered as plain text <code>(new note candidate) ...</code>.</p>
-          </div>
-          <div class="spec-row">
-            <h3>Crash-Safe SQLite Queue</h3>
-            <p>Stores jobs in <code>sources/.reels_queue.sqlite</code> (WAL mode) with transactional state changes. Stale <code>processing</code> entries reset at the start of the next run, and a lost index rebuilds from the queue. Legacy <code>inbox/reels-queue.jsonl</code> files migrate automatically.</p>
-          </div>
-          <div class="spec-row">
-            <h3>Bilingual Titles &amp; ASCII Slugs</h3>
-            <p>Generates Turkish titles for Turkish Reels and technical English otherwise, while transliterating Turkish characters into clean ASCII filenames.</p>
-          </div>
-          <div class="spec-row">
-            <h3>Zero-Download Reprocessing</h3>
-            <p>Persists extracted payloads in <code>sources/reels/&lt;shortcode&gt;.json</code> so <code>reels-sync reprocess --all</code> can regenerate notes without touching Instagram or Whisper.</p>
-          </div>
-          <div class="spec-row">
-            <h3>Offline Pytest Suite</h3>
-            <p>Covers URL parsing, Instagram export ingestion, writer idempotency, and JSON repair retries without making network or LLM calls.</p>
-          </div>
+        <div class="bento">
+          <article class="tile tile-wide">
+            <h3>Plain files you can read without us</h3>
+            <p>Markdown notes, JSON artifacts and SQLite databases. No account, no sync service, no lock-in. Point it at any folder; an Obsidian vault works as-is.</p>
+            <div class="file-tree" aria-hidden="true">
+              <span>your-folder/</span>
+              <span>├─ ideas/redis-cache-stampede-prevention.md</span>
+              <span>├─ _index.md · _log.md</span>
+              <span>└─ sources/</span>
+              <span>   ├─ reels/&lt;id&gt;.json</span>
+              <span>   ├─ .reels_queue.sqlite</span>
+              <span>   └─ library.sqlite</span>
+            </div>
+          </article>
+          <article class="tile">
+            <h3>Fully offline when you want</h3>
+            <p>Use <code>faster-whisper</code> for speech and Ollama for synthesis, and no cloud key is needed. Reprocessing stored artifacts never touches the network.</p>
+          </article>
+          <article class="tile">
+            <h3>Locked-down local API</h3>
+            <p>The HTTP server binds to loopback, requires a token by default, checks Host and Origin, caps body size and redacts secrets from logs.</p>
+          </article>
+          <article class="tile">
+            <h3>Careful network egress</h3>
+            <p>Subtitle and image downloads refuse private, loopback and link-local targets, checked on every redirect hop.</p>
+          </article>
+          <article class="tile">
+            <h3>Crash-safe queue</h3>
+            <p>A WAL-mode SQLite queue with transactional state, dead-letter handling and a per-folder lock, so one bad video never sinks a batch.</p>
+          </article>
         </div>
+        <p class="fine-print">The token-by-default HTTP auth, egress guard and queue dead-lettering are tested on main and ship in the next release. See <a href="#status">Status</a>.</p>
       </div>
     </section>
 
-    <section id="quickstart" class="section section-alt">
+    <!-- ============ INTEGRATIONS ============ -->
+    <section class="section section-tight">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="quickstart.kicker">Setup</span>
-          <h2 data-i18n="quickstart.title">Quick Start</h2>
+        <header class="section-header section-header-center">
+          <p class="kicker" data-i18n="integrations.kicker">Integrations</p>
+          <h2 class="h2" data-i18n="integrations.title">Platform-agnostic core. Optional integrations.</h2>
+        </header>
+        <ul class="logo-grid">
+          <li><strong>Obsidian</strong><span>Built-in note exporter and a native plugin. Optional.</span></li>
+          <li><strong>Chrome extension</strong><span>One-click capture, on the Chrome Web Store.</span></li>
+          <li><strong>MCP clients</strong><span>Let your agent search your library, read-only by default.</span></li>
+          <li><strong>Telegram</strong><span>Share from your phone to a private bot.</span></li>
+          <li><strong>Apple Shortcuts</strong><span>Capture from the iOS or macOS share sheet via the local API.</span></li>
+          <li><strong>Docker, launchd, systemd</strong><span>Run processing on a schedule, unattended.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ STATUS ============ -->
+    <section id="status" class="section section-alt">
+      <div class="container">
+        <header class="section-header">
+          <p class="kicker" data-i18n="status.kicker">Honest status</p>
+          <h2 class="h2" data-i18n="status.title">What ships today, and what does not yet.</h2>
           <p class="section-desc">
-            <span data-i18n="quickstart.desc1">Requires Python 3.10 or newer and</span> <code>ffmpeg</code> <span data-i18n="quickstart.desc2">on your PATH for audio or frame fallbacks.</span>
+            <span data-i18n="status.desc">We would rather undersell. This mirrors the</span>
+            <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/release-capabilities.md" target="_blank" rel="noopener noreferrer">release capability manifest</a>.
           </p>
+        </header>
+
+        <div class="status-grid">
+          <article class="status-col">
+            <h3><span class="status-dot s-released" aria-hidden="true"></span>Released in 0.1.5</h3>
+            <ul>
+              <li>Reels, Shorts and TikTok capture with deduplication</li>
+              <li>Metadata, Whisper and vision OCR extraction</li>
+              <li>CLI, Python SDK, MCP server, Telegram bot, HTTP server</li>
+              <li>Note search, review TUI and digests</li>
+              <li>Chrome extension and Obsidian plugin</li>
+            </ul>
+          </article>
+          <article class="status-col">
+            <h3><span class="status-dot s-next" aria-hidden="true"></span>On main, tested, next release</h3>
+            <ul>
+              <li>Zero-credential offline demo (<code>reels-sync demo</code>)</li>
+              <li>Knowledge library without a vault, with full-text search</li>
+              <li>Read-only MCP by default and the <code>/v1</code> read API</li>
+              <li>Hardened local HTTP auth and egress guard</li>
+              <li>Developer Studio, early: system diagnostics panel</li>
+            </ul>
+          </article>
+          <article class="status-col">
+            <h3><span class="status-dot s-exp" aria-hidden="true"></span>Experimental, opt-in</h3>
+            <ul>
+              <li>Evidence-ID knowledge extraction and review guards</li>
+              <li>Timed transcript, subtitle and frame evidence</li>
+              <li>Artifact V3 provenance</li>
+              <li>Worker leases and retry with backoff</li>
+            </ul>
+          </article>
+          <article class="status-col">
+            <h3><span class="status-dot s-planned" aria-hidden="true"></span>Planned</h3>
+            <ul>
+              <li>Vector search and hybrid ranking in the library, behind the retrieval benchmark</li>
+              <li>Ask your library: answers with citations</li>
+              <li>More Studio panels, watch mode, multiple profiles</li>
+              <li>Obsidian community store listing</li>
+            </ul>
+          </article>
         </div>
+      </div>
+    </section>
 
-        <ol class="steps-list">
-          <li class="step-card">
-            <div class="step-title">
-              <span class="step-badge">1</span>
-              <span data-i18n="quickstart.step1">Install via PyPI, Homebrew, or source</span>
-            </div>
+    <!-- ============ QUICK START ============ -->
+    <section id="quickstart" class="section">
+      <div class="container">
+        <header class="section-header">
+          <p class="kicker" data-i18n="quickstart.kicker">Quick start</p>
+          <h2 class="h2" data-i18n="quickstart.title">From a saved video to a note in a few minutes.</h2>
+          <p class="section-desc">
+            <span data-i18n="quickstart.desc1">Python 3.10 or newer. Install</span> <code>ffmpeg</code> <span data-i18n="quickstart.desc2">if you want the audio and frame fallbacks.</span>
+          </p>
+        </header>
+
+        <ol class="qs-list">
+          <li class="qs-card">
+            <div class="qs-title"><span class="qs-badge">1</span><span data-i18n="quickstart.step1">Install</span></div>
             <div class="code-shell">
               <div class="code-header">
-                <span>Shell</span>
+                <span>shell</span>
                 <span class="copy">
-                  <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="qs-step-1" aria-label="Copy step 1 commands">
+                  <button type="button" class="copy-button" command="--copy" commandfor="qs-step-1" aria-label="Copy install commands">
                     <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                     <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                   </button>
                   <span class="copy-tip" role="status"></span>
                 </span>
               </div>
-              <pre class="code-body" tabindex="0"><code id="qs-step-1"># PyPI
-pip install reels-wiki
-
-# Homebrew (macOS / Linux)
-brew install AtaCanYmc/tap/reels-wiki
-
-# From source
-git clone https://github.com/AtaCanYmc/reels-wiki.git &amp;&amp; cd reels-wiki &amp;&amp; pip install -e ".[dev]"</code></pre>
+              <pre class="code-body" tabindex="0"><code id="qs-step-1">pip install reels-wiki
+<span class="tk-c"># or</span>
+brew install AtaCanYmc/tap/reels-wiki</code></pre>
             </div>
+            <p class="qs-note">Add only the providers you use: <code>[groq]</code>, <code>[gemini]</code>, <code>[local]</code>, <code>[mcp]</code> or <code>[all]</code>.</p>
           </li>
 
-          <li class="step-card">
-            <div class="step-title">
-              <span class="step-badge">2</span>
-              <span data-i18n="quickstart.step2">Configure vault path and Instagram cookies</span>
-            </div>
+          <li class="qs-card">
+            <div class="qs-title"><span class="qs-badge">2</span><span data-i18n="quickstart.step2">Set up</span></div>
             <div class="code-shell">
               <div class="code-header">
-                <span>config.yaml</span>
+                <span>shell</span>
                 <span class="copy">
-                  <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="qs-step-2" aria-label="Copy step 2 commands">
+                  <button type="button" class="copy-button" command="--copy" commandfor="qs-step-2" aria-label="Copy setup commands">
                     <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                     <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                   </button>
                   <span class="copy-tip" role="status"></span>
                 </span>
               </div>
-              <pre class="code-body" tabindex="0"><code id="qs-step-2">cp config.example.yaml config.yaml
-# Set vault_path to your notes folder (an Obsidian vault works as-is)
-# Under extraction:, set cookies_from_browser: chrome (or cookies_file: ~/cookies.txt)</code></pre>
+              <pre class="code-body" tabindex="0"><code id="qs-step-2">reels-sync init     <span class="tk-c"># writes config.yaml and .env</span>
+reels-sync doctor   <span class="tk-c"># checks ffmpeg, cookies, keys</span></code></pre>
             </div>
+            <p class="qs-note">Bring a Groq or Gemini key, or go keyless with Ollama and local Whisper.</p>
           </li>
 
-          <li class="step-card">
-            <div class="step-title">
-              <span class="step-badge">3</span>
-              <span data-i18n="quickstart.step3">Add API keys and verify configuration</span>
-            </div>
+          <li class="qs-card">
+            <div class="qs-title"><span class="qs-badge">3</span><span data-i18n="quickstart.step3">Capture and process</span></div>
             <div class="code-shell">
               <div class="code-header">
-                <span>.env + verification</span>
+                <span>shell</span>
                 <span class="copy">
-                  <button type="button" class="copy-button copy-button-dark" command="--copy" commandfor="qs-step-3" aria-label="Copy step 3 commands">
+                  <button type="button" class="copy-button" command="--copy" commandfor="qs-step-3" aria-label="Copy capture commands">
                     <span class="copy-icon-default" aria-hidden="true" data-i18n="copy.default">Copy</span>
                     <span class="copy-icon-check" aria-hidden="true" data-i18n="copy.done">Copied</span>
                   </button>
                   <span class="copy-tip" role="status"></span>
                 </span>
               </div>
-              <pre class="code-body" tabindex="0"><code id="qs-step-3">cat &lt;&lt; 'EOF' &gt; .env
-GROQ_API_KEY=your_groq_api_key
-GEMINI_API_KEY=your_gemini_api_key
-EOF
-
-reels-sync doctor
-reels-sync stats</code></pre>
+              <pre class="code-body" tabindex="0"><code id="qs-step-3">reels-sync ingest "https://www.instagram.com/reel/…/"
+reels-sync process --limit 10</code></pre>
             </div>
+            <p class="qs-note">Want to try it with no keys at all? <code>reels-sync demo</code> runs the whole pipeline offline on a bundled sample. It ships to PyPI in the next release; until then, install from source.</p>
           </li>
         </ol>
       </div>
     </section>
 
-    <section id="docs" class="section">
+    <!-- ============ DOCS ============ -->
+    <section id="docs" class="section section-alt">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker" data-i18n="docs.kicker">Guides &amp; Reference</span>
-          <h2 data-i18n="docs.title">Documentation</h2>
-          <p class="section-desc" data-i18n="docs.desc">
-            Full operational guides covering provider setup, background scheduling, offline capture workflows, v1 compatibility, and diagnostics.
-          </p>
-        </div>
+        <header class="section-header">
+          <p class="kicker" data-i18n="docs.kicker">Documentation</p>
+          <h2 class="h2" data-i18n="docs.title">Go deeper.</h2>
+        </header>
 
-        <div class="spec-grid">
-          <div class="spec-row">
-            <h3>Architecture &amp; Schematic</h3>
-            <p>
-              Data flow, multimodal extraction modes, SQLite Queue Engine V2, frozen v1/v2 schemas, and visual pipeline overview.
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Architecture Guide</a> ·
-              <a href="architecture-diagram.html" style="color: var(--accent); font-weight: 600;">Full Schematic</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/step-by-step.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Step-by-Step</a>
-            </p>
-          </div>
-          <div class="spec-row">
-            <h3>Providers &amp; Offline Mode</h3>
-            <p>
-              Configure Groq, Google Gemini, or local Ollama endpoints plus Whisper model selection and fallback rules.
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/providers.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Providers Guide</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Configuration</a>
-            </p>
-          </div>
-          <div class="spec-row">
-            <h3>Saved Posts &amp; Telegram</h3>
-            <p>
-              Backfill Instagram <code>saved_posts.json</code> exports or share Reels from mobile via an allowlisted Telegram bot.
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/saved-posts-workflow.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Saved Posts Workflow</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/telegram-bot.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Telegram Bot Setup</a>
-            </p>
-          </div>
-          <div class="spec-row">
-            <h3>Shortcuts &amp; Browser Extension</h3>
-            <p>
-              Capture and process Instagram, YouTube Shorts, and TikTok via <code>reels-sync serve</code> (8 endpoints), with popup queue stats, immediate processing, retry failed, vault search, and offline auto-sync.
-              <a href="https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Chrome Web Store</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/shortcuts-and-extension.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Shortcuts &amp; Extension</a> ·
-              <a href="privacy.html" style="color: var(--accent); font-weight: 600;">Extension Privacy</a>
-            </p>
-          </div>
-          <div class="spec-row">
-            <h3>Search, Curation &amp; Digests</h3>
-            <p>
-              Local hybrid SQLite search (<code>ollama</code>/<code>fastembed</code>), interactive inbox <code>review</code>, topic <code>digest</code>, backlinks, and <code>--workers</code>.
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/search-and-curation.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Search &amp; Curation</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/cli-and-mcp.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">CLI &amp; MCP</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Deployment Guide</a>
-            </p>
-          </div>
-          <div class="spec-row">
-            <h3>Migration &amp; Troubleshooting</h3>
-            <p>
-              Frozen v1 schema contracts, safe upgrades, queue/index rebuilds, verified walkthroughs, and <code>reels-sync doctor</code> diagnostics.
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/migration.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Migration Policy</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/troubleshooting.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Troubleshooting</a> ·
-              <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/example-walkthrough.md" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 600;">Examples</a>
-            </p>
-          </div>
+        <div class="docs-grid">
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer"><strong>Architecture</strong><span>Layers, data flow, schemas and the knowledge library.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/step-by-step.md" target="_blank" rel="noopener noreferrer"><strong>Step-by-step guide</strong><span>From install to your first processed batch.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/providers.md" target="_blank" rel="noopener noreferrer"><strong>Providers &amp; offline mode</strong><span>Groq, Gemini, Ollama and Whisper options.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer"><strong>Configuration</strong><span>Every setting in <code>config.yaml</code>.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/cli-and-mcp.md" target="_blank" rel="noopener noreferrer"><strong>CLI &amp; MCP</strong><span>Commands, tools and the <code>/v1</code> API.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/search-and-curation.md" target="_blank" rel="noopener noreferrer"><strong>Search &amp; curation</strong><span>Search, review and digests.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/shortcuts-and-extension.md" target="_blank" rel="noopener noreferrer"><strong>Extension &amp; Shortcuts</strong><span>Capture from the browser or your phone.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer"><strong>Deployment</strong><span>Docker, launchd and systemd schedules.</span></a>
+          <a class="doc-card" href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/troubleshooting.md" target="_blank" rel="noopener noreferrer"><strong>Troubleshooting</strong><span>Cookies, rate limits and <code>doctor</code>.</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CTA ============ -->
+    <section class="section cta">
+      <div class="container cta-inner">
+        <h2 class="display display-sm" data-i18n="cta.title">Stop saving. Start knowing.</h2>
+        <p data-i18n="cta.desc">Free and open source under the MIT license. Star the repo, open an issue, or send a pull request.</p>
+        <div class="hero-actions hero-actions-center">
+          <a href="https://github.com/AtaCanYmc/reels-wiki" target="_blank" rel="noopener noreferrer" class="btn btn-primary" data-i18n="cta.github">Star on GitHub</a>
+          <a href="https://youtu.be/olA_FnqwgkY" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" data-i18n="cta.video">Watch the demo video</a>
         </div>
       </div>
     </section>
@@ -725,25 +776,42 @@ reels-sync stats</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>reels-wiki · MIT License</div>
-      <div class="footer-links">
-        <a href="https://youtu.be/olA_FnqwgkY" target="_blank" rel="noopener noreferrer">YouTube Demo</a>
-        <a href="https://pypi.org/project/reels-wiki/" target="_blank" rel="noopener noreferrer">PyPI</a>
-        <a href="https://github.com/AtaCanYmc/homebrew-tap" target="_blank" rel="noopener noreferrer">Homebrew</a>
-        <a href="architecture-diagram.html">Schematic</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">Architecture</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/providers.md" target="_blank" rel="noopener noreferrer">Providers</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/search-and-curation.md" target="_blank" rel="noopener noreferrer">Search &amp; Curation</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer">Deployment</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/shortcuts-and-extension.md" target="_blank" rel="noopener noreferrer">Shortcuts &amp; Extension</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/example-walkthrough.md" target="_blank" rel="noopener noreferrer">Examples</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/cli-and-mcp.md" target="_blank" rel="noopener noreferrer">CLI &amp; MCP</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/migration.md" target="_blank" rel="noopener noreferrer">Migration</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/troubleshooting.md" target="_blank" rel="noopener noreferrer">Troubleshooting</a>
-        <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
-        <a href="privacy.html">Privacy</a>
+      <div class="footer-brand">
+        <img src="logo.png" alt="" width="24" height="24" />
+        <div>
+          <strong>reels-wiki</strong>
+          <span>Open source · MIT License</span>
+        </div>
       </div>
+      <nav class="footer-cols" aria-label="Footer">
+        <div>
+          <h4>Product</h4>
+          <a href="#how">How it works</a>
+          <a href="#status">Status</a>
+          <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
+          <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
+        </div>
+        <div>
+          <h4>Get it</h4>
+          <a href="https://pypi.org/project/reels-wiki/" target="_blank" rel="noopener noreferrer">PyPI</a>
+          <a href="https://github.com/AtaCanYmc/homebrew-tap" target="_blank" rel="noopener noreferrer">Homebrew</a>
+          <a href="https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc" target="_blank" rel="noopener noreferrer">Chrome Web Store</a>
+          <a href="https://github.com/AtaCanYmc/reels-wiki" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+        <div>
+          <h4>Learn</h4>
+          <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer">Documentation</a>
+          <a href="architecture-diagram.html">Schematic</a>
+          <a href="https://youtu.be/olA_FnqwgkY" target="_blank" rel="noopener noreferrer">Demo video</a>
+          <a href="llms.txt">llms.txt</a>
+        </div>
+        <div>
+          <h4>Trust</h4>
+          <a href="privacy.html">Extension privacy</a>
+          <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security policy</a>
+          <a href="https://github.com/AtaCanYmc/reels-wiki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+        </div>
+      </nav>
     </div>
   </footer>
 

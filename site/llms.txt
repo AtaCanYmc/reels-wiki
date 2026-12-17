@@ -1,19 +1,33 @@
 # reels-wiki
 
-> Local-first Python pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos into deduplicated atomic Markdown notes inside a 3-layer Obsidian LLM Wiki vault.
+> Open-source (MIT), local-first personal knowledge engine. It turns saved Instagram Reels and posts, YouTube Shorts and TikTok videos into structured, searchable knowledge that points back to its evidence. Notes are plain Markdown in any folder; Obsidian is an optional integration. There is no hosted backend.
 
-## Key Capabilities
+## What ships in 0.1.5 (PyPI)
 
-- **Multi-Platform URL Normalization & Deduplication**: Maps Instagram `/reel/`, `/reels/`, `/p/`, `/tv/`, and `/share/...` redirects to 11-character shortcodes, YouTube Shorts (`yt_<id>`), and TikTok videos (`tt_<id>`), tracking state in `sources/.reels_index.json` + append-only `inbox/reels-queue.jsonl`.
-- **3-Stage Cost-Aware Extraction**:
-  1. `yt-dlp` metadata and captions (`min_caption_chars: 150`).
-  2. Audio transcription via Groq `whisper-large-v3-turbo` or offline `faster-whisper`.
-  3. Frame OCR via `ffmpeg` + Gemini Vision (`gemini-2.5-flash`), including image-only `/p/` carousel fallback.
-- **Multi-Provider Synthesis, Graph Links & Digests**: Supports Groq (`openai/gpt-oss-120b`), Google Gemini (`gemini-2.5-flash`), and offline OpenAI-compatible local models (`ollama`), with automatic JSON repair, per-folder `folder_prompts`, content-hash skip on reprocess, sandboxed `template_path`, optional reciprocal `enable_backlinks`, bounded `--workers N` concurrency, and `reels-sync digest --days 30 [--tag TAG]` summaries.
-- **Local Hybrid Search & Inbox Curation**: Indexes vault notes in `sources/.embeddings.sqlite` (`reels-sync search "<query>"` and MCP `search_vault_notes`) with optional `ollama`/`fastembed` vectors, and curates `status: inbox` notes via `reels-sync review`.
-- **Browser Extension & Offline Auto-Sync**: Chrome/Firefox/Safari MV3 extension (`extension/`) captures Instagram Reels, YouTube Shorts, and TikTok URLs from the popup or context menu via `reels-sync serve`, shows live queue stats, supports immediate processing (`process: true`), retries failed items, searches vault notes, stores unreachable URLs in `pendingQueue`, and flushes every 5 minutes using `chrome.alarms`.
-- **Unattended Deployment**: Ships `Dockerfile` (`python:3.12-slim` + `ffmpeg`, non-root), `docker-compose.yml`, macOS `launchd`, and Linux `systemd` user timer examples.
-- **6 Interfaces**: CLI (`reels-sync` with 4-step `init`, `doctor`, `digest`, `search`, `review`), Python SDK (`reels_wiki`), MCP Server (`reels-wiki-mcp` exposing `enqueue_reel`, `import_ig_export`, `process_reels_queue`, `get_queue_stats`, `reprocess_reel`, `search_vault_notes`), Telegram Capture Bot (`reels-wiki-telegram` accepting Reels, Shorts, and TikTok), 8-Endpoint Local HTTP API (`reels-sync serve`: `/health`, `/stats`, `/queue`, `/search`, `/ingest`, `/process`, `/reprocess`, `/digest`; tested by 11 Bruno requests in `bruno/`), and Agent Skill (`SKILL.md`).
+- Capture and deduplication: Instagram `/reel/`, `/reels/`, `/p/`, `/tv/`, `/share/` URLs normalize to an 11-character shortcode, YouTube Shorts to `yt_<id>`, TikTok to `tt_<id>`. State lives in the SQLite queue `sources/.reels_queue.sqlite` with a `sources/.reels_index.json` mirror.
+- Cost-aware extraction: `yt-dlp` metadata and subtitles first; Whisper speech-to-text (Groq or local `faster-whisper`) only when text is short; Gemini Vision OCR on a few `ffmpeg` frames only when both are short. Raw media is never stored with your notes.
+- Validated synthesis with Groq, Gemini or a local OpenAI-compatible model (Ollama). Model output is treated as untrusted: folders, tags and wikilinks are checked before writing; content outside generated markers is preserved.
+- Interfaces: CLI (`reels-sync`), Python SDK (`reels_wiki`), MCP server (`reels-wiki-mcp`), Telegram capture bot, local HTTP server (`reels-sync serve`), Chrome extension (reels-wiki Capture), Obsidian plugin, Agent Skill (`SKILL.md`).
+- Note search, interactive inbox review and digests.
+
+## On main, tested, ships in the next release
+
+- `reels-sync demo`: zero-credential offline demo.
+- Knowledge library (`sources/library.sqlite`) that works without a vault, with lexical full-text search (`reels-sync library search`, FTS5).
+- Read-only MCP by default (write tools need `mcp.write_tools: true`) and a versioned `/v1` HTTP read API.
+- Token auth by default on the loopback HTTP server, Host/Origin allowlist, secret redaction, egress guard.
+- Developer Studio (early): system diagnostics panel only.
+
+## Experimental, opt-in
+
+- Evidence-ID knowledge extraction (`synthesis.contract: knowledge`) with review guards for numbers, times and URLs not found in the cited evidence. Tested against stub providers, not live models.
+- Timed transcript, subtitle and per-frame evidence (`extraction.timed_segments`).
+- Artifact V3 provenance, worker leases and retry with backoff.
+
+## Not shipped yet
+
+- Vector search and hybrid ranking in the knowledge library (gated by an offline retrieval benchmark).
+- Question answering over the library with citations.
 
 ## Quick Start
 
@@ -22,25 +36,23 @@ pip install reels-wiki
 reels-sync init
 reels-sync doctor
 reels-sync ingest "https://www.instagram.com/reel/DAbCdEfGhIj/"
-reels-sync process --limit 10 --workers 4
-reels-sync digest --days 7
-reels-sync search "ffmpeg framing" --backend ollama
+reels-sync process --limit 10
+reels-sync search "ffmpeg framing"
 ```
 
 ## Links
 
 - [Repository](https://github.com/AtaCanYmc/reels-wiki)
-- [YouTube Demo](https://youtu.be/olA_FnqwgkY)
-- [Architecture Schematic](https://atacanymc.github.io/reels-wiki/architecture-diagram.html)
+- [Release capability manifest](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/release-capabilities.md)
 - [Documentation Index](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/README.md)
-- [Search, Curation & Digests](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/search-and-curation.md)
+- [Architecture](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/architecture.md)
+- [Architecture Schematic](https://atacanymc.github.io/reels-wiki/architecture-diagram.html)
+- [CLI and MCP Reference](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/cli-and-mcp.md)
 - [Providers Guide](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/providers.md)
-- [Saved Posts Workflow](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/saved-posts-workflow.md)
+- [Search, Curation & Digests](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/search-and-curation.md)
 - [Apple Shortcuts & Browser Extension](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/shortcuts-and-extension.md)
 - [Chrome Web Store (reels-wiki Capture)](https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc)
-- [Telegram Bot Setup](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/telegram-bot.md)
 - [Deployment and Scheduling](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/deployment.md)
-- [CLI and MCP Reference](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/cli-and-mcp.md)
-- [Migration Policy](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/migration.md)
 - [Troubleshooting Guide](https://github.com/AtaCanYmc/reels-wiki/blob/main/docs/troubleshooting.md)
+- [YouTube Demo](https://youtu.be/olA_FnqwgkY)
 - [Extension Privacy Policy](https://atacanymc.github.io/reels-wiki/privacy.html)
