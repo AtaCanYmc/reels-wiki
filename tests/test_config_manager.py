@@ -22,6 +22,8 @@ from reels_wiki.interfaces.http_server import make_http_server
 from reels_wiki.interfaces.setup_service import SetupPaths
 
 TOKEN = "cfg-test-token-0123456789abcdef"
+# Windows has no POSIX permission bits: chmod only toggles read-only, so mode checks apply to POSIX only.
+POSIX = os.name == "posix"
 GROQ = "gsk_live_secret_value_1234567890abcd"
 OPENROUTER = "sk-or-v1-abcdef0123456789abcdef0123456789"
 _ENV_VARS = ("GROQ_API_KEY", "GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_CHAT_ID", "REELS_WIKI_CONFIG",
@@ -107,7 +109,7 @@ def test_save_keeps_masked_secrets(paths: SetupPaths) -> None:
     assert res["written"] and GROQ not in json.dumps(res)
     saved = paths.env_path.read_text(encoding="utf-8")
     assert f"GROQ_API_KEY={GROQ}" in saved and "TELEGRAM_ALLOWED_CHAT_ID=42" in saved
-    assert stat.S_IMODE(paths.env_path.stat().st_mode) == 0o600
+    assert not POSIX or stat.S_IMODE(paths.env_path.stat().st_mode) == 0o600
     assert os.environ["TELEGRAM_ALLOWED_CHAT_ID"] == "42"
 
 
@@ -192,14 +194,17 @@ def test_only_approved_files(paths: SetupPaths, bad: Any) -> None:
 def test_permissions_are_reported_and_protected(paths: SetupPaths) -> None:
     os.chmod(paths.env_path, 0o644)
     info = cm._file_info(cm.managed_files(paths)["env"])
-    assert info["permissions_ok"] is False and "chmod 600" in info["permission_hint"]
+    if POSIX:
+        assert info["permissions_ok"] is False and "chmod 600" in info["permission_hint"]
+    else:
+        assert info["permissions_ok"] is None and info["permission_hint"] is None  # not reported where it means nothing
     cm.set_secret(paths, {"key": "GEMINI_API_KEY", "value": "AIzaSyTestKey1234567890", "expected_sha256": _sha(paths, "env"),
                           "confirm": True})
-    assert stat.S_IMODE(paths.env_path.stat().st_mode) == 0o600
+    assert not POSIX or stat.S_IMODE(paths.env_path.stat().st_mode) == 0o600
     os.chmod(paths.config_path, 0o666)
     cfg = cm.read_file(paths, "config")
     cm.save(paths, {"file": "config", "changes": {"set": {"delay_seconds": 4}}, "expected_sha256": cfg["sha256"], "confirm": True})
-    assert stat.S_IMODE(paths.config_path.stat().st_mode) == 0o644
+    assert not POSIX or stat.S_IMODE(paths.config_path.stat().st_mode) == 0o644
 
 
 # ------------------------------------------------------------------ validation
@@ -298,7 +303,7 @@ def test_backup_history_and_rollback(paths: SetupPaths) -> None:
     hist = cm.history(paths, "config")
     assert len(hist["versions"]) == 1 and hist["versions"][0]["sha256"] == cfg["sha256"]
     backup_dir = paths.config_path.parent / cm.HISTORY_DIR
-    assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
+    assert backup_dir.is_dir() and (not POSIX or stat.S_IMODE(backup_dir.stat().st_mode) == 0o700)
     vid = hist["versions"][0]["id"]
     diff = cm.version_diff(paths, vid)
     assert "delay_seconds: 9" in diff["diff"] and "local-secret-abcdef" not in json.dumps(diff)
