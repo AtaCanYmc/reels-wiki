@@ -243,6 +243,20 @@ def _build_parser() -> argparse.ArgumentParser:
     # mcp
     subparsers.add_parser("mcp", help="Run MCP server over stdio.")
 
+    # studio
+    p_studio = subparsers.add_parser(
+        "studio",
+        help="Serve the Developer Studio; with --mock, over a seeded sandbox library with no network and no paid calls.",
+    )
+    p_studio.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1).")
+    p_studio.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
+    p_studio.add_argument("--mock", action="store_true", help="Mock mode: fixture extraction, mock provider, offline guard.")
+    p_studio.add_argument("--sandbox", type=Path, default=None,
+                          help=f"Sandbox library folder for --mock (default: ./{'reels-wiki-studio-sandbox'}).")
+    p_studio.add_argument("--fixtures", type=Path, default=None, help="Folder of <shortcode>.json artifacts for --mock.")
+    p_studio.add_argument("--no-seed", action="store_true", help="With --mock, do not enqueue the bundled fixture URLs.")
+    p_studio.add_argument("--process", action="store_true", help="With --mock, process the queue once before serving.")
+
     # serve
     p_serve = subparsers.add_parser(
         "serve",
@@ -522,6 +536,22 @@ def run_demo(vault: Path | None = None) -> dict[str, Any]:
 _VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram", "library", "process", "reprocess"})
 
 
+def _run_mock_studio(args: argparse.Namespace) -> int:
+    """``studio --mock``: prepare and seed a sandbox, optionally process it, then serve the Studio over it."""
+    from . import sandbox
+
+    root = sandbox.prepare_sandbox(args.sandbox or (Path.cwd() / sandbox.DEFAULT_SANDBOX))
+    cfg = sandbox.sandbox_config(root, fixtures_path=args.fixtures)
+    seeded = {"enqueued": 0, "duplicates": 0} if args.no_seed else sandbox.seed_sandbox(cfg)
+    print(f"Mock sandbox: {root} (enqueued {seeded['enqueued']}, already known {seeded['duplicates']})", flush=True)
+    if args.process:
+        summary = process_queue(cfg=cfg)
+        print(f"Processed {summary.get('processed', 0)}, skipped {summary.get('skipped', 0)}, failed {summary.get('failed', 0)}",
+              flush=True)
+    run_http_server(cfg=cfg, host=args.host, port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -548,6 +578,9 @@ def main(argv: list[str] | None = None) -> int:
             elif result.get("doctor"):
                 render_doctor(result["doctor"])
             return 0
+
+        if args.command == "studio" and args.mock:
+            return _run_mock_studio(args)
 
         cfg = load_config(path=args.config, vault_override=args.vault)
         if args.command not in _VAULT_FREE_COMMANDS:
@@ -657,7 +690,7 @@ def main(argv: list[str] | None = None) -> int:
             run_mcp_server(cfg=cfg)
             return 0
 
-        if args.command == "serve":
+        if args.command in ("serve", "studio"):
             run_http_server(cfg=cfg, host=args.host, port=args.port)
             return 0
 

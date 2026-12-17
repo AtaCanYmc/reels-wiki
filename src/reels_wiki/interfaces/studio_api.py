@@ -182,8 +182,16 @@ def _library_health(cfg: Config) -> dict[str, Any]:
     }
 
 
+def _is_sandbox(root: Path) -> bool:
+    from .sandbox import is_sandbox
+
+    return is_sandbox(root)
+
+
 def _settings_hints(cfg: Config) -> list[str]:
     hints = []
+    if cfg.mock.enabled:
+        hints.append("Mock mode is on: fixture artifacts and the mock provider are used; no network and no paid calls.")
     if cfg.has_vault and not cfg.library.enabled:
         hints.append("library.enabled is false: processing writes notes to the vault but nothing to library.sqlite.")
     if cfg.synthesis.contract != "knowledge":
@@ -216,6 +224,8 @@ def system_health(cfg: Config, *, deep: bool = False) -> dict[str, Any]:
             "synthesis_contract": cfg.synthesis.contract,
             "artifact_write_version": cfg.artifacts.write_version,
             "extraction_mode": cfg.extraction.mode,
+            "mock_enabled": cfg.mock.enabled,
+            "sandbox": _is_sandbox(cfg.library_root),
         },
         "hints": _settings_hints(cfg),
     }
@@ -286,7 +296,17 @@ def system_providers(cfg: Config) -> dict[str, Any]:
         })
     ext = cfg.extraction
     whisper_ready = (groq and _importable("groq")) if ext.whisper_provider == "groq" else _importable("faster_whisper")
+    mock = {"enabled": cfg.mock.enabled, "fixtures_path": str(cfg.mock.fixtures_path) if cfg.mock.fixtures_path else None}
+    if cfg.mock.enabled:
+        return {
+            "mock": mock,
+            "synthesis": [{"name": "mock", "role": "primary", "model": None, "key_set": None, "ready": True, "base_url": None}],
+            "transcription": {"enabled": False, "provider": "fixture", "model": None, "ready": True},
+            "vision": {"enabled": False, "provider": "fixture", "model": None, "frames": 0, "ready": True},
+            "paid_calls_possible": False,
+        }
     return {
+        "mock": mock,
         "synthesis": synthesis,
         "transcription": {
             "enabled": ext.enable_whisper_fallback,

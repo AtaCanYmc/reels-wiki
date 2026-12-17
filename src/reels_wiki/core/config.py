@@ -100,6 +100,21 @@ class McpConfig(BaseModel):
     write_tools: bool = False
 
 
+class MockConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Studio S3: run the pipeline on fixture artifacts with a canned provider. Nothing is downloaded, no model
+    # API is called, fallback providers are ignored and any non-loopback connection fails the run.
+    enabled: bool = False
+    # Folder of artifact JSON files named <shortcode>.json; bundled synthetic fixtures are used when unset.
+    fixtures_path: Path | None = None
+
+    @field_validator("fixtures_path")
+    @classmethod
+    def _expand_fixtures(cls, v: Path | None) -> Path | None:
+        return v.expanduser() if v else v
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -121,6 +136,7 @@ class Config(BaseModel):
     artifacts: ArtifactsConfig = Field(default_factory=lambda: ArtifactsConfig())
     library: LibraryConfig = Field(default_factory=lambda: LibraryConfig())
     mcp: McpConfig = Field(default_factory=lambda: McpConfig())
+    mock: MockConfig = Field(default_factory=lambda: MockConfig())
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)
@@ -169,6 +185,8 @@ class Config(BaseModel):
         return v.expanduser().resolve() if v else v
 
     def require_key(self, provider: str) -> str:
+        if provider == "mock":
+            return "mock"
         if provider == "ollama":
             return self.synthesis.ollama_api_key
         key = {"groq": self.groq_api_key, "gemini": self.gemini_api_key}.get(provider)

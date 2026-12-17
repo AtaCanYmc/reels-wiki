@@ -48,6 +48,10 @@ queue:
   lease_ttl_seconds: 120
   heartbeat_seconds: 40      # at most half of lease_ttl_seconds
 
+mock:
+  enabled: false             # offline development mode: fixture extraction + mock provider, no paid calls
+  # fixtures_path: ~/reels-fixtures   # optional <shortcode>.json artifacts that override the bundled fixtures
+
 mcp:
   write_tools: false         # true adds enqueue/import/process/reprocess MCP tools
 

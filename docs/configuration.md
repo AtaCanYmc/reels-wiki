@@ -99,6 +99,15 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | :--- | :--- | :--- |
 | `write_version` | `2` | `2` writes the current format, byte-identical to 0.1.5. `3` (opt-in) writes Artifact V3: deterministic `ev_` evidence ids, modality, timing source and a run record, and copies the old file to `sources/reels/.versions/` on the first V3 write. See [Migration Policy](migration.md) |
 
+## Mock Mode (`mock:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `enabled` | `false` | Development only. Extraction returns synthetic fixture artifacts instead of downloading, synthesis uses the built-in `mock` provider, and queue processing runs under an offline guard that refuses every non-loopback network connection. No API key is needed and no paid call can be made |
+| `fixtures_path` | none | Optional folder of `<shortcode>.json` artifacts. A file there overrides the bundled fixture for that shortcode; an unknown shortcode gets a deterministic generated artifact |
+
+`reels-sync studio --mock --sandbox <dir>` sets this up in a separate sandbox folder without touching your config. See [Developer Studio](studio.md#mock-mode-and-sandbox).
+
 ## Examples
 
 ### Minimal `config.yaml`

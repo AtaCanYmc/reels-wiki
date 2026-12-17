@@ -218,6 +218,20 @@ def register_provider(provider: BaseProvider) -> None:
     PROVIDERS[provider.name] = provider
 
 
+def provider_chain(cfg: Config) -> list[str]:
+    """Providers to try in order. Mock mode (Studio S3) uses only the mock provider and never a fallback."""
+    if cfg.mock.enabled:
+        if "mock" not in PROVIDERS:
+            from ..providers.mock import MockProvider  # same layer; imported lazily to avoid an import cycle
+
+            register_provider(MockProvider())
+        return ["mock"]
+    providers: list[str] = [cfg.synthesis.provider]
+    if cfg.synthesis.fallback_provider and cfg.synthesis.fallback_provider != cfg.synthesis.provider:
+        providers.append(cfg.synthesis.fallback_provider)
+    return providers
+
+
 def parse_json_object(raw: str) -> dict:
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
     start, end = text.find("{"), text.rfind("}")
@@ -340,9 +354,7 @@ def _extract_chunk(provider: str, artifact: RawReelArtifact, chunk: EvidenceChun
 def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[KnowledgeResult, SynthesisMetrics]:
     """Run the evidence-id contract over every evidence chunk with provider fallback (KN-1)."""
     window = build_evidence_window(artifact, cfg.synthesis.max_input_chars)
-    providers = [cfg.synthesis.provider]
-    if cfg.synthesis.fallback_provider and cfg.synthesis.fallback_provider != cfg.synthesis.provider:
-        providers.append(cfg.synthesis.fallback_provider)
+    providers = provider_chain(cfg)
     errors: list[str] = []
     for provider in providers:
         result = KnowledgeResult(source_id=window.source_id)
@@ -380,9 +392,7 @@ def synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> Atom
         cfg.synthesis.max_input_chars,
         folder_prompts=cfg.synthesis.folder_prompts,
     )
-    providers = [cfg.synthesis.provider]
-    if cfg.synthesis.fallback_provider and cfg.synthesis.fallback_provider != cfg.synthesis.provider:
-        providers.append(cfg.synthesis.fallback_provider)
+    providers = provider_chain(cfg)
     errors: list[str] = []
     for provider in providers:
         try:
