@@ -1,4 +1,6 @@
 // reels-wiki Studio. Builds every element with textContent: no data is ever parsed as HTML.
+import { initAiPanel, loadAiPanel } from './ai.js';
+
 const TOKEN_KEY = 'reels-wiki-studio-token';
 const $ = (id) => document.getElementById(id);
 
@@ -267,6 +269,19 @@ const PANEL_HELP = {
     ],
     cli: [['reels-sync library search "query" --include-rejected', 'search including rejected items']],
     api: ['/v1/library/items?review_status=unreviewed', '/v1/library/items/<item_id>', '/v1/library/items/<item_id>/reviews'],
+  },
+  ai: {
+    intro: 'Connect any OpenAI-compatible cloud API or local server with your own key, and pick the model, fallbacks and limits for each task.',
+    concepts: [
+      ['Provider', 'a connection: base URL, how the key is sent, extra headers and body parameters. Presets (openrouter, qwen, groq, gemini, openai, ollama, lmstudio, vllm...) need no entry.'],
+      ['Model reference', 'provider:model_id, split at the first colon, so ollama:llama3.1:8b and openrouter:qwen/qwen3 both work.'],
+      ['Task', 'synthesis, extraction, vision, transcription, embeddings, classification, reranking. An unset task keeps the synthesis.* and extraction.* settings.'],
+      ['Fallbacks', 'tried in order when a model fails: rejected key, unknown model, outage, a prompt over its context window, or invalid output after retries.'],
+      ['Capabilities', 'detected from the provider\'s model list, then the model name, then the preset; set them under ai.providers.<name>.models when detection is wrong.'],
+      ['Keys', 'stored in .env beside config.yaml (mode 600), referenced by api_key_env, redacted from logs and never returned by the API.'],
+    ],
+    cli: [['reels-sync doctor', 'shows whether each routed task has a model with its key'], ['reels-sync --json doctor', 'the same as JSON, including the routes']],
+    api: ['/v1/ai/overview', '/v1/ai/config', '/v1/ai/providers/<name>/models'],
   },
   search: {
     intro: 'Search the Knowledge Library and see exactly how the query was read and why each result matched.',
@@ -649,8 +664,11 @@ async function loadTask(id) {
       finished: task.finished_at, params: task.params, error: task.error }),
     card('Result', task.result ? !(r.failed > 0) : null, { selected: r.selected, processed: r.processed, skipped: r.skipped, failed: r.failed,
       'recovered stale': r.recovered_stale, summary: taskSummary(task) }));
-  $('p-events').replaceChildren(task.events.length ? table(['Time', 'Shortcode', 'Result', 'Detail'],
-    task.events.map((e) => [e.at, e.shortcode || '', e.status || e.result || '', e.error || e.reason || e.skip_reason || e.note_path || '']))
+  const modelTxt = (m) => !m ? '' : [m.provider && m.model ? m.provider + ':' + m.model : m.provider || '', m.latency_ms ? m.latency_ms + ' ms' : '',
+    m.total_tokens ? m.prompt_tokens + '/' + m.completion_tokens + ' tok' : '', m.errors && m.errors.length ? m.errors.length + ' failed first' : ''].filter(Boolean).join(' · ');
+  $('p-events').replaceChildren(task.events.length ? table(['Time', 'Shortcode', 'Result', 'Model', 'Detail'],
+    task.events.map((e) => [e.at, e.shortcode || '', e.status || e.result || '', modelTxt(e.synthesis_metrics),
+      e.error || e.reason || e.skip_reason || e.note_path || ((e.synthesis_metrics || {}).errors || []).join(' | ')]))
     : el('p', { class: 'muted' }, task.status === 'running' ? 'Waiting for the first item...' : 'No items.'));
   if (task.events_dropped) $('p-events').append(el('p', { class: 'muted' }, task.events_dropped + ' more events were not kept.'));
 }
@@ -1046,7 +1064,9 @@ function defaultDraft() {
   return {
     mode: 'quick',
     storage: { kind: 'library', library_path: '', notes_path: '', library_enabled: true },
-    providers: { synthesis: 'groq', fallback: 'none', whisper: 'groq', vision: false, ollama_base_url: 'http://localhost:11434/v1', ollama_model: 'llama3.1:8b' },
+    providers: { synthesis: 'groq', fallback: 'none', whisper: 'groq', vision: false, ollama_base_url: 'http://localhost:11434/v1', ollama_model: 'llama3.1:8b',
+      custom_name: 'openrouter', custom_preset: 'openrouter', custom_base_url: '', custom_model: '', custom_api_key_env: '' },
+    ai: null,
     integrations: { studio_write_api: false, mcp_write_tools: false, obsidian_backlinks: false },
     telegram: false, sandbox_path: '',
   };
@@ -1065,6 +1085,9 @@ function readForm() {
   d.sandbox_path = $('w-sandbox').value.trim();
   Object.assign(d.providers, { synthesis: $('w-syn').value, fallback: $('w-fallback').value, whisper: $('w-whisper').value,
     vision: $('w-vision').checked, ollama_base_url: $('w-ollama-url').value.trim(), ollama_model: $('w-ollama-model').value.trim() });
+  const preset = $('w-custom-preset').value;
+  Object.assign(d.providers, { custom_preset: preset || null, custom_name: preset || $('w-custom-name').value.trim().toLowerCase() || 'custom',
+    custom_base_url: $('w-custom-url').value.trim(), custom_model: $('w-custom-model').value.trim(), custom_api_key_env: $('w-custom-env').value.trim() });
   Object.assign(d.integrations, { studio_write_api: $('w-writeapi').checked, mcp_write_tools: $('w-mcpwrite').checked,
     obsidian_backlinks: $('w-backlinks').checked });
   d.telegram = $('w-tg').checked;
@@ -1078,6 +1101,11 @@ function fillForm() {
   $('w-libdb').checked = d.storage.library_enabled !== false; $('w-sandbox').value = d.sandbox_path || '';
   $('w-syn').value = d.providers.synthesis; $('w-fallback').value = d.providers.fallback; $('w-whisper').value = d.providers.whisper;
   $('w-vision').checked = !!d.providers.vision; $('w-ollama-url').value = d.providers.ollama_base_url || ''; $('w-ollama-model').value = d.providers.ollama_model || '';
+  const known = [...$('w-custom-preset').options].some((o) => o.value && o.value === d.providers.custom_preset);
+  $('w-custom-preset').value = known ? d.providers.custom_preset : (d.providers.custom_name && [...$('w-custom-preset').options].some((o) => o.value === d.providers.custom_name) ? d.providers.custom_name : '');
+  $('w-custom-name').value = $('w-custom-preset').value ? '' : (d.providers.custom_name || '');
+  $('w-custom-url').value = d.providers.custom_base_url || ''; $('w-custom-model').value = d.providers.custom_model || '';
+  $('w-custom-env').value = d.providers.custom_api_key_env || '';
   $('w-writeapi').checked = !!d.integrations.studio_write_api; $('w-mcpwrite').checked = !!d.integrations.mcp_write_tools;
   $('w-backlinks').checked = !!d.integrations.obsidian_backlinks; $('w-tg').checked = !!d.telegram;
 }
@@ -1092,14 +1120,23 @@ function payload(withSecrets) {
   const out = {
     mode: d.mode, sandbox_path: blankToNull(d.sandbox_path),
     storage: { kind: d.storage.kind, library_path: blankToNull(d.storage.library_path), notes_path: blankToNull(d.storage.notes_path), library_enabled: d.storage.library_enabled },
-    providers: { ...d.providers }, integrations: { ...d.integrations },
+    providers: { ...d.providers }, integrations: { ...d.integrations }, ai: d.ai || null,
   };
   if (withSecrets) {
     const v = (id) => { const n = $(id); return n && n.value.trim() ? n.value.trim() : null; };
     out.secrets = { groq_api_key: v('w-key-GROQ_API_KEY'), gemini_api_key: v('w-key-GEMINI_API_KEY'),
-      telegram_bot_token: d.telegram ? v('w-tg-token') : null, telegram_allowed_chat_id: d.telegram ? v('w-tg-chat') : null };
+      telegram_bot_token: d.telegram ? v('w-tg-token') : null, telegram_allowed_chat_id: d.telegram ? v('w-tg-chat') : null,
+      custom_api_key: customKeyEnv() ? v('w-key-' + customKeyEnv()) : null };
   }
   return out;
+}
+
+// The key variable of the "Other provider" choice: the one credential that is not a built-in wizard key.
+const BUILTIN_KEYS = new Set(['GROQ_API_KEY', 'GEMINI_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_ALLOWED_CHAT_ID']);
+function customKeyEnv() {
+  if (!wiz.draft || wiz.draft.providers.synthesis !== 'custom') return null;
+  const c = (wiz.creds || []).find((x) => !BUILTIN_KEYS.has(x.key));
+  return c ? c.key : null;
 }
 
 const skipped = (n) => wiz.draft.mode === 'sandbox' && (n === 4 || n === 5);
@@ -1216,7 +1253,7 @@ async function validate(withSecrets) {
 }
 
 function renderKeys() {
-  const rows = wiz.creds.filter((c) => c.key in KEY_TESTS);
+  const rows = wiz.creds.filter((c) => c.key in KEY_TESTS || c.key === customKeyEnv());
   const keep = {};
   for (const n of document.querySelectorAll('#w-keys input')) keep[n.id] = n.value;
   $('w-keys').replaceChildren(...(rows.length ? rows.map((c) => {
@@ -1225,13 +1262,27 @@ function renderKeys() {
     input.value = keep['w-key-' + c.key] || '';
     const out = el('span', { class: 'muted' });
     const btn = el('button', { type: 'button' }, 'Test connection');
-    btn.addEventListener('click', () => testProvider(KEY_TESTS[c.key], input.value.trim(), out, btn));
+    btn.addEventListener('click', () => testProvider(KEY_TESTS[c.key] || 'custom', input.value.trim(), out, btn));
     return el('div', { class: 'w-key' },
       el('div', {}, el('strong', { class: 'mono' }, c.key), ' ', el('span', { class: 'pill ' + (c.required ? 'bad' : 'na') }, c.required ? 'required' : 'optional'),
         ' ', el('span', { class: 'pill ' + (c.set ? 'ok' : 'na') }, c.set ? 'stored' : 'not set')),
       input, el('div', { class: 'w-test' }, btn, out), el('span', { class: 'why' }, 'Used for: ' + c.reasons.join('; ') + '.'));
   }) : [el('p', { class: 'muted' }, 'No API key is needed for this choice.')]));
   $('w-ollama').hidden = !(wiz.draft.providers.synthesis === 'ollama' || wiz.draft.providers.fallback === 'ollama');
+  renderCustom();
+}
+
+const WIZ_PRESET_URLS = { openrouter: 'https://openrouter.ai/api/v1', qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+  openai: 'https://api.openai.com/v1', mistral: 'https://api.mistral.ai/v1', deepseek: 'https://api.deepseek.com/v1',
+  together: 'https://api.together.xyz/v1', lmstudio: 'http://localhost:1234/v1', vllm: 'http://localhost:8000/v1' };
+function renderCustom() {
+  const on = wiz.draft.providers.synthesis === 'custom';
+  $('w-custom').hidden = !on;
+  if (!on) return;
+  const preset = $('w-custom-preset').value;
+  $('w-custom-name-wrap').hidden = !!preset;
+  $('w-custom-url-note').textContent = preset ? '(blank: ' + WIZ_PRESET_URLS[preset] + ')' : '';
+  $('w-custom-url').placeholder = preset ? WIZ_PRESET_URLS[preset] : 'https://host/v1';
 }
 
 async function refreshKeys() {
@@ -1246,6 +1297,7 @@ async function testProvider(provider, key, out, btn) {
   try {
     const body = { provider };
     if (provider === 'ollama') body.ollama_base_url = $('w-ollama-url').value.trim(); else if (key) body.api_key = key;
+    if (provider === 'custom') { readForm(); body.custom = Object.fromEntries(Object.entries(wiz.draft.providers).filter(([k]) => k.startsWith('custom_')).map(([k, x]) => [k, x || ''])); }
     const r = await api('/v1/setup/providers/test', body);
     out.className = r.ok ? 'ok' : 'bad';
     out.textContent = r.ok ? 'Connected' + (r.models !== null ? ', ' + r.models + ' models' : '') + ' (' + r.detail + ')' : 'Failed: ' + r.detail;
@@ -1262,7 +1314,8 @@ function renderReview(v) {
   } else {
     rows['Config file'] = v.config_path; rows['Keys file'] = v.env_path;
     rows['Storage'] = { library: 'Knowledge Library only', obsidian: 'Obsidian vault + library', markdown: 'Markdown folder + library', custom: 'Custom location' }[d.storage.kind];
-    rows['Writes notes and items'] = d.providers.synthesis + (d.providers.fallback !== 'none' ? ' (fallback ' + d.providers.fallback + ')' : '');
+    const syn = d.providers.synthesis === 'custom' ? d.providers.custom_name + ':' + d.providers.custom_model : d.providers.synthesis;
+    rows['Writes notes and items'] = syn + (d.providers.fallback !== 'none' ? ' (fallback ' + d.providers.fallback + ')' : '');
     rows['Audio transcription'] = d.providers.whisper; rows['Frame reading'] = d.providers.vision ? 'Gemini' : 'off';
     rows['Integrations'] = [d.integrations.studio_write_api && 'Studio changes', d.integrations.mcp_write_tools && 'MCP write tools',
       d.integrations.obsidian_backlinks && 'backlinks', d.telegram && 'Telegram'].filter(Boolean).join(', ') || 'none';
@@ -1297,7 +1350,7 @@ async function next() {
     $('w-nav-note').replaceChildren(el('span', { class: 'spin' }), ' checking...');
     try {
       const v = await validate(true);
-      const prefix = wiz.step === 3 ? (wiz.draft.mode === 'sandbox' ? 'sandbox_path' : 'storage.') : wiz.step === 4 ? 'providers.|secrets.groq|secrets.gemini' : 'secrets.telegram';
+      const prefix = wiz.step === 3 ? (wiz.draft.mode === 'sandbox' ? 'sandbox_path' : 'storage.') : wiz.step === 4 ? 'providers.|secrets.groq|secrets.gemini|secrets.custom' : 'secrets.telegram';
       const mine = (v.errors || []).filter((e) => prefix.split('|').some((p) => e.field.startsWith(p)));
       const other = showFieldErrors(mine);
       $('w-nav-note').textContent = other.join('; ');
@@ -1395,6 +1448,7 @@ async function loadSetup() {
     try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { saved = null; }
     wiz.draft = Object.assign(defaultDraft(), wiz.state.draft || {}, saved ? saved.draft : {});
     for (const k of ['storage', 'providers', 'integrations']) wiz.draft[k] = Object.assign(defaultDraft()[k], (wiz.state.draft || {})[k] || {}, saved && saved.draft ? saved.draft[k] : {});
+    wiz.draft.ai = (wiz.state.draft || {}).ai || null; // the saved ai: section, never edited by the wizard except "Other provider"
     wiz.step = saved && saved.step && !wiz.done ? Math.min(Math.max(1, saved.step), 6) : 1;
     if (saved) setStatus('Resumed your setup where you left it.');
   }
@@ -1422,9 +1476,14 @@ function bindSetup() {
   });
   for (const id of ['w-syn', 'w-fallback', 'w-whisper', 'w-vision']) $(id).addEventListener('change', () => { refreshKeys(); persistDraft(); });
   $('w-tg').addEventListener('change', () => { readForm(); renderIntegrations(); persistDraft(); });
+  $('panel-setup').querySelector('[data-test="custom"]').addEventListener('click', (ev) => {
+    const env = customKeyEnv(); const k = env && $('w-key-' + env) ? $('w-key-' + env).value.trim() : '';
+    testProvider('custom', k, $('panel-setup').querySelector('[data-test-out="custom"]'), ev.target);
+  });
   $('panel-setup').querySelector('[data-test="ollama"]').addEventListener('click', (ev) =>
     testProvider('ollama', null, $('panel-setup').querySelector('[data-test-out="ollama"]'), ev.target));
-  for (const id of ['w-writeapi', 'w-mcpwrite', 'w-backlinks', 'w-libdb', 'w-sandbox', 'w-ollama-url', 'w-ollama-model']) $(id).addEventListener('change', () => { readForm(); persistDraft(); });
+  for (const id of ['w-writeapi', 'w-mcpwrite', 'w-backlinks', 'w-libdb', 'w-sandbox', 'w-ollama-url', 'w-ollama-model', 'w-custom-url', 'w-custom-model', 'w-custom-name']) $(id).addEventListener('change', () => { readForm(); persistDraft(); });
+  for (const id of ['w-custom-preset', 'w-custom-env']) $(id).addEventListener('change', () => { readForm(); persistDraft(); renderCustom(); refreshKeys(); });
 }
 
 // First call after the token is known: a server without a usable config runs only the wizard.
@@ -1455,7 +1514,7 @@ async function bootstrap() {
   showPanel(currentPanel);
 }
 
-const PANELS = new Map(Object.entries({ setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
+const PANELS = new Map(Object.entries({ setup: loadSetup, ai: loadAiPanel, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   // A Map, not a plain object: names such as 'toString' from the address bar must not resolve to a function.
@@ -1535,6 +1594,7 @@ function init() {
   $('s-gate').addEventListener('click', runGate);
   applyWriteApi(false);
   bindSetup();
+  initAiPanel({ el, $, api, setStatus, showError, errorBox, table, loading, pill, card, waitForRestart });
   // reels-sync studio prints the page URL with #token=...; the fragment never reaches the server or its logs.
   const m = location.hash.match(/^#token=([A-Za-z0-9_\-.~]{8,256})$/);
   if (m) { sessionStorage.setItem(TOKEN_KEY, m[1]); history.replaceState(null, '', location.pathname); }

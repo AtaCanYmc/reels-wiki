@@ -85,7 +85,8 @@ def list_credentials(paths: SetupPaths, cfg: Config | None = None) -> list[dict[
     out = []
     for env in sorted(used):
         in_env, in_file = _value_present(os.environ.get(env)), _value_present(file_values.get(env))
-        out.append({"env": env, "set": in_env or in_file, "source": "env" if in_env else ".env" if in_file else None,
+        # load_config exports .env values to the process, so a value in .env is reported as coming from there.
+        out.append({"env": env, "set": in_env or in_file, "source": ".env" if in_file else "env" if in_env else None,
                     "in_file": in_file, "used_by": used[env]})
     return out
 
@@ -208,6 +209,7 @@ def ai_overview(cfg: Config, paths: SetupPaths | None = None) -> dict[str, Any]:
     names = sorted(set(cfg.ai.providers) | set(tasks_using))
     return {
         "mock": cfg.mock.enabled,
+        "can_save": bool(cfg.http.write_api and not cfg.mock.enabled),
         "providers": [_provider_entry(cfg, n, tasks_using) for n in names],
         "routing": routing_status(cfg),
         "presets": [{"name": k, "label": p.label, "base_url": p.base_url, "api_key_env": p.api_key_env, "local": p.local,
@@ -335,7 +337,8 @@ def wizard_ai_section(existing: dict[str, Any] | None, *, name: str, preset: str
     ai["providers"] = providers
     tasks = dict(ai.get("tasks") or {})
     fb = _route_for_legacy(fallback, ollama_model) if fallback not in ("none", "") else None
-    tasks["synthesis"] = {**(tasks.get("synthesis") or {}), "model": f"{name}:{model}", "fallbacks": [fb] if fb else []}
+    synthesis = {k: v for k, v in (tasks.get("synthesis") or {}).items() if k != "fallbacks"}
+    tasks["synthesis"] = {**synthesis, "model": f"{name}:{model}", **({"fallbacks": [fb]} if fb else {})}
     ai["tasks"] = tasks
     return ai
 

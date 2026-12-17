@@ -549,9 +549,11 @@ def make_http_server(
                     provider = data.get("provider")
                     key = data.get("api_key")
                     base = data.get("ollama_base_url")
+                    custom = data.get("custom")
                     result = setup_service.check_provider(
                         paths, str(provider or ""), api_key=key if isinstance(key, str) else None,
-                        ollama_base_url=base if isinstance(base, str) else None, offline=info["mock"])
+                        ollama_base_url=base if isinstance(base, str) else None, offline=info["mock"],
+                        custom=custom if isinstance(custom, dict) else None)
                     self._send_json(200, {**info, **result})
                 elif route == "/v1/setup/verify":
                     self._send_json(200, {**info, **studio_api.redact_tree(setup_service.verify_install(paths))})

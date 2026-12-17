@@ -36,6 +36,7 @@
     <span class="nav-sep" aria-hidden="true"></span>
     <span class="nav-group">Settings</span>
     <button data-panel="setup">Setup wizard<small>storage, providers, keys</small></button>
+    <button data-panel="ai">AI providers<small>keys, models, fallbacks</small></button>
   </nav>
   <main>
     <div id="status" class="status" role="status" aria-live="polite"></div>
@@ -275,7 +276,7 @@
         <p class="muted">Keys are saved to the <span class="mono">.env</span> file beside your config, readable only by you. This page never receives a saved key back; leave a field blank to keep the stored one.</p>
         <div class="w-grid">
           <label class="stack">Writes notes and knowledge items
-            <select id="w-syn"><option value="groq">Groq (fast, free tier)</option><option value="gemini">Google Gemini</option><option value="ollama">Ollama (local, no key)</option></select></label>
+            <select id="w-syn"><option value="groq">Groq (fast, free tier)</option><option value="gemini">Google Gemini</option><option value="ollama">Ollama (local, no key)</option><option value="custom">Other (OpenRouter, Qwen, OpenAI, LM Studio, vLLM...)</option></select></label>
           <label class="stack" data-advanced>Fallback when it fails
             <select id="w-fallback"><option value="none">None</option><option value="groq">Groq</option><option value="gemini">Gemini</option><option value="ollama">Ollama</option></select></label>
           <label class="stack">Audio transcription (reels without subtitles)
@@ -286,6 +287,21 @@
           <label class="stack">Ollama URL <input id="w-ollama-url" type="text" spellcheck="false" autocomplete="off"><span class="w-err" data-for="providers.ollama_base_url"></span></label>
           <label class="stack">Ollama model <input id="w-ollama-model" type="text" spellcheck="false" autocomplete="off"></label>
           <div class="w-test"><button type="button" data-test="ollama">Test connection</button><span class="muted" data-test-out="ollama"></span></div>
+        </div>
+        <div class="w-grid" id="w-custom" hidden>
+          <label class="stack">Provider
+            <select id="w-custom-preset">
+              <option value="openrouter">OpenRouter</option><option value="qwen">Qwen (Alibaba Cloud Model Studio)</option><option value="openai">OpenAI</option>
+              <option value="mistral">Mistral</option><option value="deepseek">DeepSeek</option><option value="together">Together AI</option>
+              <option value="lmstudio">LM Studio (local)</option><option value="vllm">vLLM (local or self-hosted)</option>
+              <option value="">Another OpenAI-compatible endpoint</option>
+            </select></label>
+          <label class="stack" id="w-custom-name-wrap" hidden>Name <input id="w-custom-name" type="text" spellcheck="false" autocomplete="off" placeholder="mylab"><span class="w-err" data-for="providers.custom_name"></span></label>
+          <label class="stack">Base URL <span class="muted" id="w-custom-url-note"></span><input id="w-custom-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://host/v1"><span class="w-err" data-for="providers.custom_base_url"></span></label>
+          <label class="stack">Model id <input id="w-custom-model" type="text" spellcheck="false" autocomplete="off" placeholder="qwen/qwen3-235b-a22b"><span class="w-err" data-for="providers.custom_model"></span></label>
+          <label class="stack" data-advanced>Key variable <input id="w-custom-env" type="text" spellcheck="false" autocomplete="off" placeholder="automatic"></label>
+          <div class="w-test"><button type="button" data-test="custom">Test connection</button><span class="muted" data-test-out="custom"></span></div>
+          <p class="muted small">More providers, per-task models (vision, transcription, embeddings) and fallbacks are in Settings: AI providers after setup.</p>
         </div>
         <div id="w-keys"></div>
       </div>
@@ -330,6 +346,63 @@
         <span class="muted" id="w-nav-note"></span>
         <button type="button" id="w-next" class="primary">Continue</button>
       </div>
+    </section>
+    <section id="panel-ai" class="panel" hidden>
+      <div class="panel-head">
+        <h2>AI providers</h2>
+        <button type="button" id="ai-new">Add provider</button>
+        <button type="button" id="ai-refresh">Refresh</button>
+      </div>
+      <p class="hint" id="ai-mock" hidden>Mock mode: the pipeline uses the mock provider and makes no network calls. Settings here are read-only.</p>
+      <p class="hint" id="ai-readonly" hidden>This Studio can show provider settings but not save them. Set <span class="mono">http.write_api: true</span> and restart, or use <span class="mono">reels-sync studio --setup</span>.</p>
+      <p class="muted">Bring your own key: connect any OpenAI-compatible cloud API or local server (Ollama, LM Studio, vLLM) and choose a model per task with fallbacks. Keys live in the <span class="mono">.env</span> beside <span class="mono">config.yaml</span> and are never sent back to this page. <span id="ai-litellm"></span></p>
+      <h3>Providers</h3>
+      <div id="ai-providers"></div>
+      <details id="ai-editor" class="box">
+        <summary>Provider editor</summary>
+        <div class="w-grid">
+          <label class="stack">Name <input id="ai-p-name" type="text" spellcheck="false" autocomplete="off" placeholder="openrouter, mylab, ..."></label>
+          <label class="stack">Preset <select id="ai-p-preset"><option value="">None (custom endpoint)</option></select></label>
+          <label class="stack">Kind <select id="ai-p-kind"><option value="openai_compatible">OpenAI-compatible (default)</option><option value="litellm">LiteLLM (optional package)</option></select></label>
+          <label class="stack">Base URL <input id="ai-p-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://host/v1"></label>
+          <label class="stack">Key variable <input id="ai-p-env" type="text" spellcheck="false" autocomplete="off" placeholder="MYLAB_API_KEY"></label>
+          <label class="stack">Auth <select id="ai-p-auth"><option value="">Automatic</option><option value="bearer">Authorization: Bearer</option><option value="header">Custom header</option><option value="none">None</option></select></label>
+          <label class="stack">Auth header <input id="ai-p-authheader" type="text" spellcheck="false" autocomplete="off" placeholder="api-key"></label>
+          <label class="stack">Extra headers (JSON, no secrets) <input id="ai-p-headers" type="text" spellcheck="false" autocomplete="off" placeholder='{"X-Title": "reels-wiki"}'></label>
+          <label class="stack">Body parameters (JSON) <input id="ai-p-params" type="text" spellcheck="false" autocomplete="off" placeholder='{"top_p": 0.9}'></label>
+          <label class="stack">Timeout (s) <input id="ai-p-timeout" type="number" min="1" max="1800" placeholder="120"></label>
+          <label class="stack">Model to test <input id="ai-p-model" type="text" spellcheck="false" autocomplete="off" placeholder="qwen/qwen3-235b-a22b"></label>
+          <label class="stack">Key for this test only <input id="ai-p-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="blank: use the stored key"></label>
+        </div>
+        <p class="muted small" id="ai-p-hint"></p>
+        <div class="row">
+          <button type="button" id="ai-p-test">Test connection</button>
+          <button type="button" id="ai-p-test-deep" title="Sends one tiny chat request; costs a few tokens">Test with a chat request</button>
+          <button type="button" id="ai-p-apply" class="primary">Add / update</button>
+          <button type="button" id="ai-p-remove">Remove</button>
+          <span id="ai-p-out" class="muted"></span>
+        </div>
+        <div id="ai-p-test-out"></div>
+      </details>
+      <h3>Models per task</h3>
+      <div id="ai-routing"></div>
+      <details class="box">
+        <summary>Edit task routing</summary>
+        <p class="muted small">A model is <span class="mono">provider:model_id</span>, for example <span class="mono">openrouter:qwen/qwen3-235b-a22b</span>, <span class="mono">ollama:llama3.1:8b</span> or <span class="mono">mylab:my-model</span>. Leave a task blank to keep today's setting.</p>
+        <div id="ai-tasks"></div>
+      </details>
+      <div class="row">
+        <span id="ai-dirty" class="muted"></span>
+        <button type="button" id="ai-discard">Discard</button>
+        <button type="button" id="ai-preview">Review changes</button>
+        <button type="button" id="ai-save" class="primary">Save to config.yaml</button>
+      </div>
+      <div id="ai-diff"></div>
+      <h3>API keys</h3>
+      <div id="ai-creds"></div>
+      <div class="panel-head"><h3>Recent model calls</h3><button type="button" id="ai-calls-refresh">Refresh</button></div>
+      <p class="muted small">From the processing log: provider, model, latency, tokens and the error class of every call since the server started. Prompts and keys are never logged.</p>
+      <div id="ai-calls"></div>
     </section>
     <section id="panel-diagnostics" class="panel">
       <div class="panel-head">

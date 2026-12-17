@@ -115,7 +115,7 @@ check-release: ## Validate release-please packages, independent versions, and re
 
 check-site: ## Validate site/, extension/, and obsidian-plugin/ JS, JSON, and XML files
 	@if command -v node >/dev/null 2>&1; then \
-		node --check site/index.js && node --check extension/background.js && node --check extension/popup.js && node --check obsidian-plugin/main.js && node --check src/reels_wiki/interfaces/studio/app.js; \
+		node --check site/index.js && node --check extension/background.js && node --check extension/popup.js && node --check obsidian-plugin/main.js && node --check src/reels_wiki/interfaces/studio/app.js && node --check src/reels_wiki/interfaces/studio/ai.js; \
 	fi
 	@$(PYTHON) -c 'import json, pathlib, xml.etree.ElementTree as ET; \
 		json.loads(pathlib.Path("extension/manifest.json").read_text()); \

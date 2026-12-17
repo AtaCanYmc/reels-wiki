@@ -73,6 +73,7 @@ reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or:
 | Processing Lab | Available (writes need `http.write_api`) | `POST /v1/tasks`, `GET /v1/tasks*` |
 | Knowledge Review | Available (reviews need `http.write_api`) | `GET /v1/library/items*`, `POST /v1/library/items/<id>/review` |
 | Search Workbench | Available | `/v1/library/search`, `/v1/library/search/explain`, `/v1/library/eval` |
+| AI providers | Available (saving needs `http.write_api`) | `/v1/ai/*` |
 
 Every panel opens with a one-line description and a **How this works, CLI and API** panel. It explains the terms the page uses and lists the matching `reels-sync` commands and API routes, each with a copy button. The `curl` examples read the token from `$REELS_WIKI_HTTP_TOKEN` and never contain it.
 
@@ -125,6 +126,16 @@ In a mock sandbox (`reels-sync studio --mock --sandbox ...`), the Queue Inspecto
 
 These routes do not exist (404) unless mock mode is on and the library root carries the `.reels-sandbox` marker, so they can never touch a real library.
 
+### AI providers
+
+Lists provider connections with their base URL, key variable, whether the key is set and which tasks use them; the
+model chain of every task with readiness; and every key variable with a write-only field. The provider editor tests a
+connection (model list, latency, detected capabilities and context window) and, on request, sends one tiny chat
+request. Task routing edits `ai.tasks`. Changes are kept in the page until **Review changes** shows the `ai:` section
+before and after and the whole `config.yaml`; **Save** writes it with a backup and refuses if the file changed since it
+was read. Leaving the page with unsaved changes asks first. **Recent model calls** shows provider, model, latency,
+tokens and errors from the processing log. See [Providers](providers.md#5-any-provider-your-own-key-ai).
+
 ### Evidence Inspector
 
 Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows each stage with its wall time (a stage that ran but added nothing, such as a subtitle lookup that found none, is marked "no output"), token counts, duration and cost, artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
@@ -139,9 +150,15 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `GET /v1/setup/state` | Setup status from disk (`fresh`, `complete`, `incomplete` with `missing`, or `invalid` with the redacted error), config and `.env` paths, the config hash, a prefill draft (no secrets), which keys are set, and whether this server can save (`setup_mode`, `can_save`) |
 | `GET /v1/setup/diagnostics` | Required and optional system checks with fixes |
 | `POST /v1/setup/validate {draft}` | Field errors, warnings, key requirements, the `config.yaml` preview and checks for the draft; writes nothing |
-| `POST /v1/setup/providers/test {provider, api_key?, ollama_base_url?}` | Lists the provider's models with the given or stored key; returns only `ok`, a model count and a detail. 409 in a mock sandbox |
+| `POST /v1/setup/providers/test {provider, api_key?, ollama_base_url?, custom?}` | Lists the provider's models with the given or stored key; returns only `ok`, a model count and a detail. 409 in a mock sandbox |
 | `POST /v1/setup/apply {draft, overwrite, expected_config_sha256}` | Write. Saves the setup; 409 `exists` or `changed` for an existing config, 409 while another save runs, 403 unless in setup mode or `http.write_api`. A `studio` server restarts on the result |
 | `POST /v1/setup/verify` | Doctor on the saved config plus the offline sample run |
+| `GET /v1/ai/overview` | Providers, task routing with readiness and detected capabilities, presets, key variables (set or not, never values), the `ai:` section and the config hash |
+| `GET /v1/ai/config` | The `ai:` section of `config.yaml` and its SHA-256 |
+| `GET /v1/ai/providers/<name>/models?refresh=` | The provider's models with discovered metadata and capabilities (calls the provider) |
+| `POST /v1/ai/test {name, provider?, api_key?, model?, deep}` | Connection test of a saved or unsaved provider; `deep` sends one tiny chat request. Returns steps, latency, usage and capabilities, never the key. 409 in mock mode |
+| `POST /v1/ai/config {ai, expected_sha256, dry_run}` | Write. Validates and saves the `ai:` section with a backup; 409 when the file changed, 400 with field errors. A `studio` server reloads |
+| `POST /v1/ai/credentials {env, value}` / `POST /v1/ai/credentials/remove {env}` | Write. Sets or deletes a key variable in `.env` (backup, mode 600). Only names ending in `_API_KEY`, `_KEY`, `_TOKEN` or `_SECRET` |
 | `GET /v1/system/health?deep=0\|1` | Doctor checks, queue and library database health, configuration hints; `deep=1` adds the reconcile report |
 | `GET /v1/system/config` | Effective configuration; each secret appears only as `{"set": true\|false}` |
 | `GET /v1/system/providers` | Synthesis, transcription and vision providers with role, model, key presence and readiness, and whether paid calls are possible |

@@ -199,3 +199,15 @@ button.copy { font-size: 11px; padding: 2px 7px; color: var(--muted); }
   nav button small, .nav-group { display: none; }
   main { padding: 12px; }
 }
+
+/* AI providers panel */
+.chip { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin: 0 4px 2px 0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.chip.ok { border-color: var(--ok); }
+.chip.bad { border-color: var(--bad); color: var(--bad); }
+pre.diff .add { color: var(--ok); }
+pre.diff .del { color: var(--bad); }
+#panel-ai details.box { margin: 10px 0; }
+#panel-ai details.box > summary { cursor: pointer; font-weight: 600; }
+#panel-ai .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+#panel-ai p.ok, #panel-ai span.ok { color: var(--ok); }
+#panel-ai p.bad, #panel-ai span.bad { color: var(--bad); }

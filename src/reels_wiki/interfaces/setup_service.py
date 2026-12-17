@@ -755,12 +755,15 @@ _TEST_ENDPOINTS = {
 
 
 def check_provider(paths: SetupPaths, provider: str, *, api_key: str | None = None,
-                  ollama_base_url: str | None = None, offline: bool = False) -> dict[str, Any]:
-    """List the provider's models with the given or stored key. Only the outcome is returned, never the key."""
+                  ollama_base_url: str | None = None, offline: bool = False, custom: dict[str, Any] | None = None) -> dict[str, Any]:
+    """List the provider's models with the given or stored key. Only the outcome is returned, never the key.
+    ``provider: custom`` tests any OpenAI-compatible endpoint described by ``custom`` (the wizard's "Other" choice)."""
     import httpx
 
     if offline:
         raise SetupRefused("connection tests are off in a mock sandbox: it makes no network calls")
+    if provider == "custom":
+        return _check_custom(paths, custom or {}, api_key)
     if provider not in ("groq", "gemini", "ollama"):
         raise SetupInvalid([{"field": "provider", "message": "groq, gemini or ollama"}])
     key = (api_key or "").strip()
@@ -797,6 +800,37 @@ def check_provider(paths: SetupPaths, provider: str, *, api_key: str | None = No
         return {"provider": provider, "ok": True, "detail": f"connected in {ms} ms", "models": models}
     hint = {401: "key rejected", 403: "key not allowed", 404: "endpoint not found", 429: "rate limited"}.get(resp.status_code, "")
     return {"provider": provider, "ok": False, "models": None, "detail": f"HTTP {resp.status_code} {hint}".strip()}
+
+
+def _check_custom(paths: SetupPaths, custom: dict[str, Any], api_key: str | None) -> dict[str, Any]:
+    from ..core.ai_config import PRESETS
+    from .provider_service import check_connection
+
+    try:
+        draft = ProvidersDraft.model_validate({"synthesis": "custom", **{k: v for k, v in custom.items() if k.startswith("custom_")}})
+    except ValidationError:
+        raise SetupInvalid([{"field": "custom", "message": "custom_name, custom_preset, custom_base_url, custom_model and "
+                                                            "custom_api_key_env must be strings"}]) from None
+    name = (draft.custom_name or "custom").strip().lower()
+    preset = (draft.custom_preset or "").strip() or (name if name in PRESETS else None)
+    prov: dict[str, Any] = {"preset": preset} if preset and preset != name else {}
+    if draft.custom_base_url.strip():
+        prov["base_url"] = draft.custom_base_url.strip()
+    env = _custom_key_env(draft)
+    if env:
+        prov["api_key_env"] = env
+    key = (api_key or "").strip() or (os.environ.get(env or "") or _env_file_values(paths).get(env or "") or "").strip() or None
+    if key and is_placeholder_secret(key):
+        key = None
+    stand_in = validate_config_mapping({"library_path": tempfile.gettempdir()})
+    try:
+        r = check_connection(stand_in, name, draft=prov, api_key=key, model=draft.custom_model.strip() or None)
+    except ConfigError as exc:
+        return {"provider": "custom", "ok": False, "models": None, "detail": redact_secrets(str(exc), [key] if key else None)[:300]}
+    models = r.get("models")
+    return {"provider": "custom", "ok": r["ok"], "models": len(models) if models is not None else None,
+            "detail": redact_secrets(r.get("detail") or "", [key] if key else None)[:300],
+            "model_listed": r.get("model_listed")}
 
 
 # ---------------------------------------------------------------------------------------------- verify
