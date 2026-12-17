@@ -18,7 +18,7 @@ from typing import Any, Iterator
 
 from ..core.artifact_v3 import upgrade_artifact_v3
 from ..core.models import ARTIFACT_SCHEMA_V3, RawReelArtifact
-from ..core.text import normalize_for_id
+from ..core.text import SEARCH_NORMALIZATION_VERSION, normalize_for_id, normalize_search
 
 LIBRARY_DB_REL = "sources/library.sqlite"
 _PLATFORMS = {"ig": "instagram", "yt": "youtube", "tt": "tiktok", "file": "local"}
@@ -67,6 +67,7 @@ class LibraryStore:
         conn.execute("PRAGMA busy_timeout = 5000")
         if not self._migrated:
             self._migrate(conn)
+            self._ensure_search_index(conn)
             self._migrated = True
         return conn
 
@@ -104,6 +105,21 @@ class LibraryStore:
         if applied and max(applied) > newest:
             raise LibraryError(f"library schema {max(applied)} is newer than this reels-wiki ({newest}); upgrade reels-wiki")
 
+    def _ensure_search_index(self, conn: sqlite3.Connection) -> None:
+        row = conn.execute("SELECT value FROM meta WHERE key='normalization_version'").fetchone()
+        if row is not None and row[0] == str(SEARCH_NORMALIZATION_VERSION):
+            return
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            rebuild_search_index(conn)
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('normalization_version', ?)", (str(SEARCH_NORMALIZATION_VERSION),)
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
         with closing(self._connect()) as conn:
@@ -136,6 +152,7 @@ class LibraryStore:
                 artifact.upload_date, int(artifact.duration * 1000) if artifact.duration else None, now, now,
             ),
         )
+        index_source_title(conn, sid, artifact.title)
         return sid
 
     def record_capture(
@@ -229,6 +246,8 @@ class LibraryStore:
                 ),
             )
             changes["evidence_created"] += cur.rowcount
+            if cur.rowcount:
+                index_evidence(conn, seg.id, sid, seg.text)
             conn.execute(
                 "INSERT OR IGNORE INTO artifact_evidence (artifact_id, evidence_id, segment_order) VALUES (?,?,?)",
                 (artifact_id, seg.id, order),
@@ -242,6 +261,10 @@ class LibraryStore:
                 table: int(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE source_id=?", (source_id,)).fetchone()[0])
                 for table in ("captures", "processing_runs", "artifacts", "evidence", "knowledge_items", "reviews")
             }
+            conn.execute(
+                "DELETE FROM items_fts WHERE item_id IN (SELECT item_id FROM knowledge_items WHERE source_id=?)", (source_id,)
+            )
+            conn.execute("DELETE FROM evidence_fts WHERE source_id=?", (source_id,))
             conn.execute("DELETE FROM sources WHERE source_id=?", (source_id,))
         return counts
 
@@ -285,8 +308,65 @@ class LibraryStore:
             return [tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()]
 
 
+def index_evidence(conn: sqlite3.Connection, evidence_id: str, source_id: str, text: str) -> None:
+    conn.execute("DELETE FROM evidence_fts WHERE evidence_id=?", (evidence_id,))
+    conn.execute("INSERT INTO evidence_fts (evidence_id, source_id, body) VALUES (?,?,?)", (evidence_id, source_id, normalize_search(text)))
+
+
+TITLE_ROW = "title"  # evidence_fts rows with this evidence_id hold a source's title, not stored evidence
+
+
+def index_source_title(conn: sqlite3.Connection, source_id: str, title: str | None) -> None:
+    """Titles are metadata, not evidence; they are searchable so a title-only match still finds the source."""
+    conn.execute("DELETE FROM evidence_fts WHERE source_id=? AND evidence_id=?", (source_id, TITLE_ROW))
+    if title and title.strip():
+        conn.execute(
+            "INSERT INTO evidence_fts (evidence_id, source_id, body) VALUES (?,?,?)", (TITLE_ROW, source_id, normalize_search(title))
+        )
+
+
+def index_item(conn: sqlite3.Connection, item_id: str) -> None:
+    """(Re)index one item with user overrides applied, so edited text is what search finds."""
+    conn.execute("DELETE FROM items_fts WHERE item_id=?", (item_id,))
+    row = conn.execute("SELECT title, statement, details FROM knowledge_items WHERE item_id=?", (item_id,)).fetchone()
+    if row is None:
+        return
+    title, statement, details = row
+    tags = [r[0] for r in conn.execute("SELECT tag FROM item_tags WHERE item_id=?", (item_id,))]
+    ov = conn.execute("SELECT title, statement, details, tags_json FROM item_overrides WHERE item_id=?", (item_id,)).fetchone()
+    if ov is not None:
+        title, statement, details = ov[0] or title, ov[1] or statement, ov[2] if ov[2] is not None else details
+        tags = json.loads(ov[3]) if ov[3] is not None else tags
+    entities = [
+        r[0] for r in conn.execute(
+            "SELECT e.canonical_name FROM item_entities ie JOIN entities e ON e.entity_id=ie.entity_id WHERE ie.item_id=?", (item_id,)
+        )
+    ]
+    conn.execute(
+        "INSERT INTO items_fts (item_id, title, statement, entities, tags, details) VALUES (?,?,?,?,?,?)",
+        (item_id, normalize_search(title), normalize_search(statement), normalize_search(" ".join(entities)),
+         normalize_search(" ".join(tags)), normalize_search(details or "")),
+    )
+
+
+def rebuild_search_index(conn: sqlite3.Connection) -> dict[str, int]:
+    conn.execute("DELETE FROM evidence_fts")
+    conn.execute("DELETE FROM items_fts")
+    ev = conn.execute("SELECT evidence_id, source_id, text FROM evidence").fetchall()
+    for eid, sid, text in ev:
+        index_evidence(conn, eid, sid, text)
+    for sid, title in conn.execute("SELECT source_id, title FROM sources").fetchall():
+        index_source_title(conn, sid, title)
+    items = [r[0] for r in conn.execute("SELECT item_id FROM knowledge_items")]
+    for iid in items:
+        index_item(conn, iid)
+    return {"evidence": len(ev), "items": len(items)}
+
+
 def _default_producer(modality: str | None) -> str:
     return {"caption": "metadata", "metadata": "metadata", "subtitle": "subtitles", "visual": "vision"}.get(modality or "", "legacy")
 
 
-__all__ = ["LIBRARY_DB_REL", "LibraryError", "LibraryStore", "canonical_json_sha256"]
+__all__ = [
+    "LIBRARY_DB_REL", "LibraryError", "LibraryStore", "canonical_json_sha256", "index_evidence", "index_item", "rebuild_search_index",
+]

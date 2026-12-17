@@ -26,3 +26,20 @@ python3 benchmarks/run_benchmark.py --json --output benchmarks/reports/latest.js
 | `prompt_injection` | 2 | 15 | Untrusted captions attempting instruction override |
 | `broken_incomplete` | 2 | 10 | Empty/failed extractions that must skip synthesis |
 | **Total** | **16** | **200** | End-to-end offline quality & safety baseline |
+
+## Retrieval gate (LB-4)
+
+`benchmarks/eval_retrieval.py` scores library search on a frozen corpus with graded relevance (0 to 3) and fails on regression against `benchmarks/retrieval/baseline_v1.json`. It runs offline in the test suite (`tests/test_retrieval_gate.py`).
+
+```bash
+python3 benchmarks/eval_retrieval.py                                    # summary
+python3 benchmarks/eval_retrieval.py --check benchmarks/retrieval/baseline_v1.json
+python3 benchmarks/eval_retrieval.py --write-baseline benchmarks/retrieval/baseline_v1.json  # after an intended change
+```
+
+| Method | What it is |
+| :--- | :--- |
+| `lexical` | Library FTS5 search (`reels-sync library search`) |
+| `blend` | Today's vault note search without vectors, the baseline to beat |
+
+Seed v1 has 40 synthetic documents (Turkish and English, written for this benchmark) and 35 queries (`tr`, `en`, `cross`), 5 of them unanswerable. It is smaller than the planned 300 documents and 60 queries, so differences under a few points are not evidence of anything. Vector methods and fusion are not evaluated yet; they need a model download and will run as a manual job (LB-5). Any change to the corpus changes its fingerprint and requires regenerating the baseline in the same change.

@@ -1,0 +1,14 @@
+## JSON schema
+{{ schema_text }}
+
+## Source metadata
+platform: {{ platform }}
+creator: {{ creator }}
+title: {{ title }}
+duration_seconds: {{ duration }}
+{% if chunk_count > 1 %}
+part: {{ chunk_number }} of {{ chunk_count }} (aliases restart in each part)
+{% endif %}
+
+## Evidence
+{{ evidence }}

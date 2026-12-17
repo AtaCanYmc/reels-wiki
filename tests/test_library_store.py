@@ -36,7 +36,7 @@ def _store_with_v2(root: Path) -> LibraryStore:
 # ---------------------------------------------------------------------- LB-1 schema
 def test_schema_applies_with_foreign_keys_on(tmp_path: Path) -> None:
     store = LibraryStore(tmp_path)
-    assert store.schema_version() == 1
+    assert store.schema_version() == 3
     with closing(sqlite3.connect(store.db_path)) as conn:
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"sources", "captures", "processing_runs", "artifacts", "evidence", "artifact_evidence", "knowledge_items",

@@ -59,8 +59,8 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203.
 - [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
 - [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
-- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401.
-- [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Search not started.
+- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1): evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. No review UI yet; seed-set quality not measured.
+- [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Lexical search over items and evidence tested (LB-3, `reels-sync library search`); vectors wait for the retrieval gate.
 - [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library.
 - [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API.
 
@@ -136,7 +136,7 @@ Depends on M4 and retrieval integrity in M2.
 
 - [ ] RW-601 Chunk-level index with stable IDs, source/evidence links, model fingerprint, incremental rebuild and metadata filters. Hybrid BM25/vector retrieval with RRF or measured alternative; optional reranker.
 - [ ] RW-602 Citation-grounded answer generation with abstention, conflicting-source presentation, local provider support and token budget. Expose `reels-sync ask` and read-only `ask_knowledge` MCP tool; Studio chat later.
-- [ ] RW-603 Retrieval and answer evaluation: Recall@10 >=90% proposed, MRR/nDCG, citation precision, abstention accuracy, Turkish/English cross-language queries, stale/deleted note tests.
+- [ ] RW-603 Retrieval and answer evaluation: Recall@10 >=90% proposed, MRR/nDCG, citation precision, abstention accuracy, Turkish/English cross-language queries, stale/deleted note tests. Status: offline lexical gate tested on a 40-document seed corpus (LB-4, `benchmarks/eval_retrieval.py`); library FTS nDCG@10 0.961 vs 0.957 for today's blend. Corpus still below the 300-item target; answer and citation evaluation not started.
 - [ ] RW-604 Smart review and digest: source diversity, unreviewed concepts, recurring themes and actionable items; evidence links throughout.
 - [ ] RW-605 Optional flashcards, Anki export and spaced repetition after review workflow proves useful; no invented answers or mandatory hosted service.
 

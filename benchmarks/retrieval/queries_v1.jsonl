@@ -1,0 +1,35 @@
+{"query_id": "q01", "lang": "tr", "query": "redis ttl jitter", "qrels": {"d01": 3, "d02": 1}}
+{"query_id": "q02", "lang": "en", "query": "cache stampede prevention", "qrels": {"d02": 3, "d01": 2}}
+{"query_id": "q03", "lang": "tr", "query": "mercimek çorbası", "qrels": {"d03": 3, "d04": 2}}
+{"query_id": "q04", "lang": "cross", "query": "lentil soup tarifi", "qrels": {"d04": 3, "d03": 3}}
+{"query_id": "q05", "lang": "tr", "query": "KIRMIZI ELBİSE", "qrels": {"d12": 3}}
+{"query_id": "q06", "lang": "tr", "query": "istanbul kahvalti", "qrels": {"d05": 3}}
+{"query_id": "q07", "lang": "en", "query": "raycast clipboard history", "qrels": {"d06": 3, "d07": 2}}
+{"query_id": "q08", "lang": "tr", "query": "pano gecmisi kisayol", "qrels": {"d07": 3, "d06": 1}}
+{"query_id": "q09", "lang": "en", "query": "pomodoro break", "qrels": {"d08": 3, "d09": 2}}
+{"query_id": "q10", "lang": "tr", "query": "odaklanma pomodoro", "qrels": {"d09": 3, "d08": 1}}
+{"query_id": "q11", "lang": "en", "query": "sqlite wal readers writers", "qrels": {"d10": 3}}
+{"query_id": "q12", "lang": "en", "query": "partial index", "qrels": {"d11": 3}}
+{"query_id": "q13", "lang": "tr", "query": "kır evi", "qrels": {"d14": 3, "d15": 0}}
+{"query_id": "q14", "lang": "tr", "query": "halı kiri", "qrels": {"d15": 3, "d14": 0}}
+{"query_id": "q15", "lang": "en", "query": "rebase or merge", "qrels": {"d16": 3, "d17": 1}}
+{"query_id": "q16", "lang": "tr", "query": "commit mesajı düzeltme", "qrels": {"d17": 3}}
+{"query_id": "q17", "lang": "en", "query": "spaced repetition anki", "qrels": {"d21": 3, "d22": 2}}
+{"query_id": "q18", "lang": "tr", "query": "kelime ezberi", "qrels": {"d22": 3, "d21": 1}}
+{"query_id": "q19", "lang": "cross", "query": "figma auto layout buton", "qrels": {"d24": 3, "d23": 3}}
+{"query_id": "q20", "lang": "en", "query": "sourdough starter ready", "qrels": {"d25": 3, "d26": 2}}
+{"query_id": "q21", "lang": "tr", "query": "eksi maya besleme", "qrels": {"d26": 3, "d25": 1}}
+{"query_id": "q22", "lang": "en", "query": "docker layer cache requirements", "qrels": {"d27": 3, "d28": 2}}
+{"query_id": "q23", "lang": "en", "query": "running cadence knee", "qrels": {"d29": 3, "d30": 2}}
+{"query_id": "q24", "lang": "tr", "query": "obsidian markdown", "qrels": {"d32": 3, "d31": 2}}
+{"query_id": "q25", "lang": "en", "query": "improve LCP images", "qrels": {"d35": 3, "d36": 2}}
+{"query_id": "q26", "lang": "tr", "query": "50/30/20", "qrels": {"d38": 3, "d37": 3}}
+{"query_id": "q27", "lang": "en", "query": "kubernetes readiness", "qrels": {"d39": 3}}
+{"query_id": "q28", "lang": "tr", "query": "v60 kahve oranı", "qrels": {"d40": 3}}
+{"query_id": "q29", "lang": "en", "query": "capsule wardrobe neutral colors", "qrels": {"d13": 3, "d12": 1}}
+{"query_id": "q30", "lang": "en", "query": "typeddict protocol", "qrels": {"d18": 3}}
+{"query_id": "q31", "lang": "en", "query": "quantum computing qubits", "qrels": {}}
+{"query_id": "q32", "lang": "tr", "query": "araba lastiği değişimi", "qrels": {}}
+{"query_id": "q33", "lang": "en", "query": "tax return deadline", "qrels": {}}
+{"query_id": "q34", "lang": "tr", "query": "köpek eğitimi", "qrels": {}}
+{"query_id": "q35", "lang": "cross", "query": "bitcoin madencilik", "qrels": {}}
