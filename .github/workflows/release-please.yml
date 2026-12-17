@@ -27,21 +27,37 @@ jobs:
       obsidian_tag_name: ${{ steps.release.outputs['obsidian-plugin--tag_name'] }}
     steps:
       # Release PRs opened with the default GITHUB_TOKEN do not trigger other workflows,
-      # so CI never ran on them. Fail loudly instead of silently falling back.
-      - name: Require RELEASE_PLEASE_TOKEN
+      # so CI never ran on them. Use a GitHub App (preferred: tokens are minted per run and
+      # expire after an hour) or a fine-grained PAT, and fail loudly if neither is configured.
+      - name: Select release-please credentials
+        id: creds
         env:
+          APP_CLIENT_ID: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
           RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: |
-          if [ -z "$RELEASE_PLEASE_TOKEN" ]; then
-            echo "::error::RELEASE_PLEASE_TOKEN is not set. Add a GitHub App installation token or fine-grained PAT so release PRs trigger CI."
+          if [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "mode=app" >> "$GITHUB_OUTPUT"
+          elif [ -n "$RELEASE_PLEASE_TOKEN" ]; then
+            echo "mode=pat" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::No release-please credentials. Set RELEASE_PLEASE_APP_CLIENT_ID + RELEASE_PLEASE_APP_PRIVATE_KEY (GitHub App, preferred) or RELEASE_PLEASE_TOKEN (fine-grained PAT) so release PRs trigger CI."
             exit 1
           fi
+
+      - name: Mint GitHub App installation token
+        id: app-token
+        if: ${{ steps.creds.outputs.mode == 'app' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
 
       - name: Run release-please
         id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

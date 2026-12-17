@@ -66,14 +66,23 @@ def test_obsidian_versions_json_covers_min_app_version() -> None:
     assert plugin["minAppVersion"] in versions.values()
 
 
-def test_release_please_uses_dedicated_token_and_fails_without_it() -> None:
-    job = _workflow("release-please.yml")["jobs"]["release-please"]
-    steps = job["steps"]
-    guard = next(s for s in steps if s.get("name") == "Require RELEASE_PLEASE_TOKEN")
+def test_release_please_uses_app_or_pat_credentials_and_fails_without_them() -> None:
+    steps = _workflow("release-please.yml")["jobs"]["release-please"]["steps"]
+    names = [s.get("name") for s in steps]
+    creds = steps[names.index("Select release-please credentials")]
+    mint = steps[names.index("Mint GitHub App installation token")]
     action = next(s for s in steps if "release-please-action" in s.get("uses", ""))
-    assert steps.index(guard) < steps.index(action)
-    assert action["with"]["token"] == "${{ secrets.RELEASE_PLEASE_TOKEN }}"
-    assert "exit 1" in guard["run"]
+    assert names.index("Select release-please credentials") < names.index("Mint GitHub App installation token") < steps.index(action)
+    assert "exit 1" in creds["run"]
+    assert "create-github-app-token" in mint["uses"]
+    assert mint["if"] == "${{ steps.creds.outputs.mode == 'app' }}"
+    assert action["with"]["token"] == "${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}"
+    assert "GITHUB_TOKEN" not in action["with"]["token"]
+
+
+def test_release_prs_are_never_auto_merged() -> None:
+    job = _workflow("owner-auto-merge.yml")["jobs"]["auto-merge"]
+    assert "!startsWith(github.event.pull_request.head.ref, 'release-please--')" in job["if"]
 
 
 def test_client_release_jobs_only_run_for_their_component() -> None:
