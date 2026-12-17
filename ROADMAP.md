@@ -1,6 +1,6 @@
 # reels-wiki — Product & Engineering Roadmap
 
-> Updated: 2026-12-17 | Reviewed main: `96faf5d` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
+> Updated: 2026-12-17 | Reviewed main: `ba15e9c` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
 
 **Mission:** Turn saved social media into a private, searchable, evidence-backed knowledge base. Stop saving. Start knowing.
 
@@ -15,9 +15,9 @@ Revalidation on 2026-12-17 against main `96faf5d`: PR #14 merged with CI and Pag
 | Milestone | Priority | Status | Estimated focused days |
 |---|---|---|---:|
 | M1 — Foundation | P0 | Release gate, token and independent versioning implemented; 0.1.6 verification pending | 4–6 |
-| M2 — Security & durability | P0 | Queue store tested; runner leases, crash-recovery protocol and security gates pending | 8–12 |
-| M3 — Extraction V2 | P0 | Artifact V2 experimental; URL extractor still flattens timestamps; registries not on execution path | 10–15 |
-| AR — Knowledge core | P0/P1 | Proposed; tasks AR-1 to AR-7 need approval before each starts | 10–14 plus AR-1 to AR-3 inside M2/M3 |
+| M2 — Security & durability | P0 | Fenced runner leases and retry tested behind `queue.fencing`; egress guard tested; crash-recovery protocol and remaining security gates pending | 8–12 |
+| M3 — Extraction V2 | P0 | Timed subtitle, transcript and frame evidence tested behind `extraction.timed_segments`; Artifact V3 opt-in; registries not on execution path | 10–15 |
+| AR — Knowledge core | P0/P1 | AR-1 and AR-2 implemented; AR-3 opt-in; library store tested behind `library.enabled`; AR-4, AR-6 and AR-7 not on main | 10–14 plus AR-1 to AR-3 inside M2/M3 |
 | M4 — Knowledge intelligence | P1 | Benchmark scaffold only | 10–16 |
 | M5 — Studio & onboarding | P1 | Initial dashboard/demo implemented | 8–14 |
 | M6 — Ask Your Reels | P1 | Planned | 7–12 |
@@ -51,6 +51,8 @@ Audit (2026-12-17): no module imports Obsidian, but the core depends on a Markdo
 Knowledge model: **Source** (`ig:`, `yt:`, `tt:`, `file:<sha256>` ids), **Capture**, **Artifact V3** (extends experimental V2 with source id, modalities, per-segment provenance and an extraction run record with tokens and cost), **EvidenceSegment**, **KnowledgeItem** (product, brand, idea, technique, concept, business idea, design reference, fact; always linked to evidence ids), **Entity**, **Relation**.
 
 Minimum viable Knowledge Library: local SQLite store with JSON export; FTS5 plus optional local embeddings; filters by kind, entity, platform, creator, tag, status and date; trace from item to timestamped evidence and source URL; related items; review that survives reprocessing; CLI, HTTP and read-only MCP access; Markdown and JSON export.
+
+Status on main `ba15e9c`: AR-1 implemented and tested (`library_path`, `tests/test_library_path.py`, [PR #21](https://github.com/AtaCanYmc/reels-wiki/pull/21)); AR-2 implemented (`tests/test_architecture_boundaries.py`, [PR #20](https://github.com/AtaCanYmc/reels-wiki/pull/20), three known exceptions tracked to AR-4 and AR-6); AR-3 implemented as opt-in Artifact V3 (`artifacts.write_version: 3`, `tests/test_artifact_v3.py`, [PR #22](https://github.com/AtaCanYmc/reels-wiki/pull/22)) with the Source record in the library database.
 
 Incremental tasks (each needs approval before it starts; existing `vault/` imports keep working through shims):
 

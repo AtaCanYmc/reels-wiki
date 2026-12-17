@@ -2,7 +2,7 @@
 
 # Migration & Backward-Compatibility Policy
 
-`reels-wiki` follows strict v1 backward-compatibility guarantees for configuration files, stored vault artifacts, and the Python SDK surface so upgrades do not break existing Obsidian vaults or offline reprocessing.
+`reels-wiki` follows strict v1 backward-compatibility guarantees for configuration files, stored vault artifacts, and the Python SDK surface so upgrades do not break existing vaults, stored artifacts or offline reprocessing.
 
 ---
 
@@ -70,6 +70,9 @@ Unchanged rendered notes (identical SHA-256 content hash) are skipped automatica
 
 | Scenario | Recovery Action |
 | :--- | :--- |
-| Index cache corrupted or deleted (`sources/.reels_index.json`) | Automatically rebuilt from `inbox/reels-queue.jsonl` on next queue operation (`QueueManager.rebuild_index()`) |
-| Crash during processing (`status: "processing"`) | Stale `processing` items automatically reset to `pending` at the start of `reels-sync process` |
+| Index cache corrupted or deleted (`sources/.reels_index.json`) | Automatically rebuilt from the SQLite queue on the next queue operation (`QueueManager.rebuild_index()`) |
+| Crash during processing (`status: "processing"`) | Without `queue.fencing`, stale `processing` items reset to `pending` at the start of `reels-sync process`. With `queue.fencing: true`, an expired lease is reclaimed by the next worker and a late write from the old worker is refused |
+| Queue schema v2 migration (lease and retry columns) | Runs automatically on upgrade and is additive; the v1 file is first copied to `sources/.reels_queue.sqlite.bak-v1`. To roll back, stop all runs and restore that file |
+| Artifact V3 rollback | Set `artifacts.write_version: 2` (the next write is V2 again) or copy `sources/reels/.versions/<shortcode>.v<n>.json` back |
+| Knowledge Library out of date or lost (`sources/library.sqlite`) | Derived data: run `reels-sync library doctor --repair`, or delete the file and run `reels-sync library import`. Each migration first backs the file up to `sources/library.sqlite.bak-v<n>`, where `n` is the version it upgrades from |
 | Downgrading to an earlier patch/minor release | Existing v1 artifacts and queue lines with additive keys remain readable via `extra="ignore"` |
