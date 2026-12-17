@@ -100,10 +100,25 @@ jobs:
           python -m pip install "actionlint-py==1.7.12.25"
           actionlint -color
 
+  docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Internal links, em-dash and legacy-name checks
+        run: make check-docs PYTHON=python
+
   # Single required status check for branch rules: green only when every job above succeeded.
   release-gate:
     if: ${{ always() }}
-    needs: [test, package-smoke, actionlint]
+    needs: [test, package-smoke, actionlint, docs]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

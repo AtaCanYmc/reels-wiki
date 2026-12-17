@@ -15,9 +15,9 @@ To keep your account safe while automating your Obsidian knowledge base, split c
 
 ```mermaid
 flowchart LR
-    A["Instagram JSON Export"] -->|"reels-sync import-ig"| C["Queue (inbox/reels-queue.jsonl)"]
+    A["Instagram JSON Export"] -->|"reels-sync import-ig"| C["Queue (sources/.reels_queue.sqlite)"]
     B["Instagram Mobile Share"] -->|"reels-sync telegram"| C
-    C -->|"reels-sync process"| D["Obsidian Vault Notes"]
+    C -->|"reels-sync process"| D["Markdown Notes (any folder or Obsidian vault)"]
 ```
 
 ---
@@ -50,7 +50,7 @@ Common `import-ig` options:
 
 ### How deduplication works
 
-During import, `src/reels_wiki/ingestion/ig_export.py` reads `saved_posts.json`, extracts links via `string_map_data -> "Saved on" -> href` (falling back to nested `href` fields), and normalizes each URL to its 11-character Instagram shortcode. Any shortcode already present in `sources/.reels_index.json` is skipped unless `--force` is passed. New items are appended to `inbox/reels-queue.jsonl` with `source="ig_export"`.
+During import, `src/reels_wiki/ingestion/ig_export.py` reads `saved_posts.json`, extracts links via `string_map_data -> "Saved on" -> href` (falling back to nested `href` fields), and normalizes each URL to its 11-character Instagram shortcode. Any shortcode already present in `sources/.reels_index.json` is skipped unless `--force` is passed. New items are enqueued in `sources/.reels_queue.sqlite` with `source="ig_export"`.
 
 ---
 

@@ -12,8 +12,8 @@
       }
     } catch {}
   </script>
-  <title>reels-wiki | Saved Reels, Shorts &amp; TikTok to Obsidian LLM Wiki</title>
-  <meta name="description" content="Local-first pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos into deduplicated atomic Markdown notes inside a 3-layer Obsidian LLM Wiki vault." />
+  <title>reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge</title>
+  <meta name="description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://atacanymc.github.io/reels-wiki/" />
   <link rel="icon" href="favicon.ico" sizes="any" />
@@ -21,14 +21,14 @@
   <link rel="apple-touch-icon" href="favicon.png" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="reels-wiki | Saved Reels, Shorts &amp; TikTok to Obsidian LLM Wiki" />
-  <meta property="og:description" content="Local-first pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos into deduplicated atomic Markdown notes inside a 3-layer Obsidian LLM Wiki vault." />
+  <meta property="og:title" content="reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge" />
+  <meta property="og:description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
   <meta property="og:url" content="https://atacanymc.github.io/reels-wiki/" />
   <meta property="og:image" content="https://raw.githubusercontent.com/AtaCanYmc/reels-wiki/main/assets/logo.png" />
 
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="reels-wiki | Saved Reels, Shorts &amp; TikTok to Obsidian LLM Wiki" />
-  <meta name="twitter:description" content="Local-first pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos into deduplicated atomic Markdown notes inside a 3-layer Obsidian LLM Wiki vault." />
+  <meta name="twitter:title" content="reels-wiki | Turn Saved Reels, Shorts &amp; TikTok into Searchable Knowledge" />
+  <meta name="twitter:description" content="Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional." />
   <meta name="twitter:image" content="https://raw.githubusercontent.com/AtaCanYmc/reels-wiki/main/assets/logo.png" />
 
   <script type="application/ld+json">
@@ -36,7 +36,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "reels-wiki",
-      "description": "Local-first pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos into deduplicated atomic Markdown notes inside a 3-layer Obsidian LLM Wiki vault.",
+      "description": "Local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos into searchable, evidence-backed Markdown notes. Works with any folder; Obsidian is optional.",
       "url": "https://atacanymc.github.io/reels-wiki/",
       "codeRepository": "https://github.com/AtaCanYmc/reels-wiki",
       "license": "https://opensource.org/licenses/MIT",
@@ -124,9 +124,9 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <h1 data-i18n="hero.title">Saved Short-Form Videos to Obsidian Atomic Notes</h1>
+          <h1 data-i18n="hero.title">Turn Saved Short-Form Videos into Knowledge You Can Find Again</h1>
           <p class="hero-lead" data-i18n="hero.lead">
-            A local-first pipeline that converts saved Instagram Reels, YouTube Shorts, and TikTok videos via captions, Whisper speech transcripts, and Gemini Vision OCR into deduplicated Markdown notes inside an existing 3-layer Obsidian LLM Wiki vault.
+            A local-first engine that extracts the knowledge inside saved Instagram Reels, YouTube Shorts, and TikTok videos from captions, speech transcripts, and on-screen text, and keeps it as deduplicated, evidence-backed Markdown notes in any folder. Obsidian is supported, not required.
           </p>
 
           <div class="hero-actions">
@@ -194,7 +194,7 @@
               <span class="flow-num">01</span>
               <div>
                 <strong>O(1) Media ID Gate</strong>
-                <span>Normalizes Instagram shortcodes, YouTube Shorts (<code>yt_&lt;id&gt;</code>), and TikTok (<code>tt_&lt;id&gt;</code>); tracks state in <code>sources/.reels_index.json</code> and <code>inbox/reels-queue.jsonl</code>.</span>
+                <span>Normalizes Instagram shortcodes, YouTube Shorts (<code>yt_&lt;id&gt;</code>), and TikTok (<code>tt_&lt;id&gt;</code>); tracks state in the SQLite queue <code>sources/.reels_queue.sqlite</code> with a <code>sources/.reels_index.json</code> mirror.</span>
               </div>
             </li>
             <li class="flow-item">
@@ -498,7 +498,7 @@ reels-sync telegram
 # Mobile flow:
 # Share Reel -> Telegram -> Your bot
 # The bot rejects all other chat IDs, validates the shortcode,
-# and appends to inbox/reels-queue.jsonl without processing inline.
+# and enqueues it in sources/.reels_queue.sqlite without processing inline.
 # Run `reels-sync process --limit 10` on a schedule to digest.</code></pre>
               </div>
             </div>
@@ -516,7 +516,7 @@ reels-sync telegram
                   </span>
                 </div>
                 <pre class="code-body" tabindex="0"><code id="code-skill">1. Deduplicate by 11-character shortcode before queuing.
-2. Never copy video or audio files into the Obsidian vault.
+2. Never copy video or audio files into the notes folder.
 3. Read _CLAUDE.md and _index.md before synthesis to match folders and tags.
 4. Downgrade unmatched wikilinks to "(new note candidate) ..." plain text.
 5. Preserve user edits to status and created frontmatter on forced re-runs.</code></pre>
@@ -547,8 +547,8 @@ reels-sync telegram
             <p>Checks <code>related_wikilinks</code> against real vault note titles and filenames. Unknown targets are rendered as plain text <code>(new note candidate) ...</code>.</p>
           </div>
           <div class="spec-row">
-            <h3>Crash-Safe Append Queue</h3>
-            <p>Writes snapshots to <code>inbox/reels-queue.jsonl</code> under an exclusive file lock. Stale <code>processing</code> entries auto-reset on the next run, and lost indexes rebuild from the queue.</p>
+            <h3>Crash-Safe SQLite Queue</h3>
+            <p>Stores jobs in <code>sources/.reels_queue.sqlite</code> (WAL mode) with transactional state changes. Stale <code>processing</code> entries reset at the start of the next run, and a lost index rebuilds from the queue. Legacy <code>inbox/reels-queue.jsonl</code> files migrate automatically.</p>
           </div>
           <div class="spec-row">
             <h3>Bilingual Titles &amp; ASCII Slugs</h3>
@@ -621,7 +621,7 @@ git clone https://github.com/AtaCanYmc/reels-wiki.git &amp;&amp; cd reels-wiki &
                 </span>
               </div>
               <pre class="code-body" tabindex="0"><code id="qs-step-2">cp config.example.yaml config.yaml
-# Set vault_path to your Obsidian vault directory
+# Set vault_path to your notes folder (an Obsidian vault works as-is)
 # Under extraction:, set cookies_from_browser: chrome (or cookies_file: ~/cookies.txt)</code></pre>
             </div>
           </li>

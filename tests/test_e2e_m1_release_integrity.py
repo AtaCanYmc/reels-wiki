@@ -31,7 +31,8 @@ def test_canonical_website_alignment() -> None:
 def test_release_capability_manifest_and_release_please_paths() -> None:
     cap = (REPO_ROOT / "docs" / "release-capabilities.md").read_text(encoding="utf-8")
     assert "0.1.5" in cap
-    assert "On `main`" in cap
+    for level in ("Implemented", "Tested", "Verified", "Released"):
+        assert f"| {level} |" in cap, f"Status level {level} missing from release capability manifest"
 
     cfg = json.loads((REPO_ROOT / "release-please-config.json").read_text(encoding="utf-8"))
     for path, pkg in cfg["packages"].items():

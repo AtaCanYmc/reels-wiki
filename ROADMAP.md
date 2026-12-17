@@ -1,18 +1,23 @@
 # reels-wiki — Product & Engineering Roadmap
 
-> Updated: 2026-12-14 | Reviewed main: `e242851e` | Package metadata: `0.1.5`
+> Updated: 2026-12-17 | Reviewed main: `96faf5d` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
 
 **Mission:** Turn saved social media into a private, searchable, evidence-backed knowledge base. Stop saving. Start knowing.
 
+**Product:** reels-wiki is a personal knowledge extraction and retrieval engine for content saved from social platforms (product ideas, launches, techniques, business ideas, design references, educational content). It captures the content, extracts the knowledge inside it from audio, captions, metadata and frames, keeps every claim traceable to timestamped evidence, connects related items, and makes them easy to rediscover. Obsidian and other tools are optional integrations, not the core.
+
 ## Status and release policy
 
-This roadmap distinguishes implementation on main, verified acceptance, and published releases. A merged commit is not a published feature. Release PR #8 (0.1.6) and grouped dependency PR #14 were open at review time. Live deployment and PyPI installation were not independently verified. All thresholds below are proposed acceptance targets, not measured results.
+Every capability carries one status level: **Implemented** (merged on main), **Tested** (covered by passing tests on the full CI matrix), **Verified** (acceptance criteria met in a clean environment or fault-injection run) or **Released** (in a published artifact, confirmed by post-release verification). The per-capability table lives in [docs/release-capabilities.md](docs/release-capabilities.md). A merged commit is not a published feature. All thresholds below are proposed acceptance targets, not measured results.
+
+Revalidation on 2026-12-17 against main `96faf5d`: PR #14 merged with CI and Pages green. Release PR #8 never ran the test suite because release-please opened it with `GITHUB_TOKEN`; it is regenerated once `RELEASE_PLEASE_TOKEN` is in place. `main` has no branch rules, so no check is currently required to merge.
 
 | Milestone | Priority | Status | Estimated focused days |
 |---|---|---|---:|
-| M1 — Foundation | P0 | Implemented; release verification pending | 2–4 |
-| M2 — Security & durability | P0 | Partial; integration gates pending | 5–9 |
-| M3 — Extraction V2 | P0 | Partial; provenance and long-form pending | 7–12 |
+| M1 — Foundation | P0 | Release gate, token and independent versioning implemented; 0.1.6 verification pending | 4–6 |
+| M2 — Security & durability | P0 | Queue store tested; runner leases, crash-recovery protocol and security gates pending | 8–12 |
+| M3 — Extraction V2 | P0 | Artifact V2 experimental; URL extractor still flattens timestamps; registries not on execution path | 10–15 |
+| AR — Knowledge core | P0/P1 | Proposed; tasks AR-1 to AR-7 need approval before each starts | 10–14 plus AR-1 to AR-3 inside M2/M3 |
 | M4 — Knowledge intelligence | P1 | Benchmark scaffold only | 10–16 |
 | M5 — Studio & onboarding | P1 | Initial dashboard/demo implemented | 8–14 |
 | M6 — Ask Your Reels | P1 | Planned | 7–12 |
@@ -30,20 +35,49 @@ Estimates are planning ranges for one developer, not commitments. Preserve M1–
 
 Evidence: [commits](https://github.com/AtaCanYmc/reels-wiki/commits/main/), [existing roadmap](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/ROADMAP.md). Do not infer full acceptance from this inventory.
 
+## Product direction and architecture
+
+The core must work with no vault and no Obsidian installed. Four layers, with dependencies pointing one way only:
+
+| Layer | Responsibility | Existing modules |
+| --- | --- | --- |
+| Capture | Platform integrations and ingestion | `ingestion/`, `storage/sqlite_queue.py`, browser extension, Telegram capture |
+| Processing | Transcription, extraction, metadata, multimodal analysis, knowledge extraction | `pipeline/extractor.py`, `extractors/`, `providers/`, `knowledge/evidence.py`, `pipeline/synthesizer.py` |
+| Knowledge | Structured records, relationships, indexing, search, retrieval, review | New `library/` package; search logic moves from `vault/search.py` |
+| Integration | Markdown/Obsidian export, Obsidian plugin, CLI, HTTP API, MCP, later Notion | `vault/` (becomes an exporter), `obsidian-plugin/`, `interfaces/` |
+
+Audit (2026-12-17): no module imports Obsidian, but the core depends on a Markdown vault. `vault_path` is mandatory (`core/config.py`), all engine state lives inside the vault, the LLM contract `AtomicNoteSynthesis` carries `target_folder` and `related_wikilinks`, the synthesizer reads vault context, and search indexes `.md` files. The writer, digest and Obsidian plugin are already separable.
+
+Knowledge model: **Source** (`ig:`, `yt:`, `tt:`, `file:<sha256>` ids), **Capture**, **Artifact V3** (extends experimental V2 with source id, modalities, per-segment provenance and an extraction run record with tokens and cost), **EvidenceSegment**, **KnowledgeItem** (product, brand, idea, technique, concept, business idea, design reference, fact; always linked to evidence ids), **Entity**, **Relation**.
+
+Minimum viable Knowledge Library: local SQLite store with JSON export; FTS5 plus optional local embeddings; filters by kind, entity, platform, creator, tag, status and date; trace from item to timestamped evidence and source URL; related items; review that survives reprocessing; CLI, HTTP and read-only MCP access; Markdown and JSON export.
+
+Incremental tasks (each needs approval before it starts; existing `vault/` imports keep working through shims):
+
+- [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203.
+- [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
+- [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
+- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401.
+- [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction.
+- [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library.
+- [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API.
+
+**Gate:** with no vault and no Obsidian installed, a user can capture, process, search, filter, trace an item to its timestamped evidence, and review it.
+
 ## M1 — Release and documentation integrity (P0)
 
-- [ ] RW-101 Review #8 and #14, check actual CI results and release diff; regenerate release PR if stale. Publish only after gates pass.
+- [ ] RW-101 Review #8 and #14, check actual CI results and release diff; regenerate release PR if stale. Publish only after gates pass. Status: #14 merged (CI and Pages green on `96faf5d`). #8 had no CI runs; release-please now uses `RELEASE_PLEASE_TOKEN` and fails without it. The `release-gate` CI job is the single check to require in a `main` ruleset.
 - [ ] RW-102 Build wheel/sdist; install from artifacts and published PyPI in fresh environments; smoke CLI/demo and each provider extra, including missing-extra errors.
 - [ ] RW-103 Verify Ubuntu/macOS/Windows CI, Windows paths/locking, Unicode, ffmpeg discovery; pin third-party actions to reviewed SHAs and restrict workflow permissions.
-- [ ] RW-104 Define version ownership for Python, extension and Obsidian (independent versions if necessary); automate consistency checks for release metadata, docs and website.
-- [ ] RW-105 Remove stale JSONL-primary and waterfall-only descriptions in README, site, diagrams and docs; preserve migration instructions. Select one canonical website and align metadata, sitemap, links and repo homepage.
-- [ ] RW-106 Add link checks, installed-package smoke tests and a release capability manifest; distinguish main-only and shipped features. Verify Homebrew/Docker/extension distribution independently.
+- [x] RW-104 Define version ownership for Python, extension and Obsidian (independent versions if necessary); automate consistency checks for release metadata, docs and website. Implemented: independent SemVer per component ([docs/compatibility.md](docs/compatibility.md)), enforced by `tests/test_release_config.py`.
+- [ ] RW-105 Remove stale JSONL-primary and waterfall-only descriptions in README, site, diagrams and docs; preserve migration instructions. Select one canonical website and align metadata, sitemap, links and repo homepage. Status: JSONL-primary text, the lease-recovery overclaim and Obsidian-required positioning removed; enforced by `tests/test_docs_claims.py`. Waterfall wording and diagrams still to review.
+- [ ] RW-106 Add link checks, installed-package smoke tests and a release capability manifest; distinguish main-only and shipped features. Verify Homebrew/Docker/extension distribution independently. Status: CI `docs` job (internal links), `package-smoke`, `post-release-verify.yml` (PyPI install on three OSes) and a four-level capability manifest implemented. Homebrew, Docker and store distribution not yet verified.
 
 **Gate:** clean installation and demo from the published artifact on supported OSes; no misleading release claims; CI green. Do not mark M1 verified before evidence exists.
 
 ## M2 — Durable execution and trust boundary (P0)
 
-- [ ] RW-201 Wire queue claim/lease ownership into runner; heartbeat, fencing generation, compare-and-set transitions and stale-worker rejection. Retain vault lock for filesystem mutations.
+- [ ] RW-201 (Current state: `pipeline/runner.py` sets `processing` without a lease and recovers stuck jobs only at the next run start; leases are never claimed or renewed.) Audit the store lease lifecycle in isolation first, then wire queue claim/lease ownership into runner; heartbeat, fencing generation, compare-and-set transitions and stale-worker rejection. Retain vault lock for filesystem mutations.
 - [ ] RW-202 Define retryable/permanent failures, exponential backoff with jitter, cancellation, dead-letter inspection/retry, bounded history and backup/restore.
 - [ ] RW-203 Add crash recovery protocol for SQLite + artifact + Markdown writes; deterministic paths, atomic replace, reconciliation and idempotency. Test kill points before/after each durable write; no duplicate note or silent loss. Document that external LLM calls cannot guarantee exactly-once billing.
 - [ ] RW-204 Verify migration preserves latest job state, attempts, note paths and original history/archive; rollback, interrupted migration, corrupt input and repeat migration tests.
@@ -121,18 +155,24 @@ Depends on M4 and retrieval integrity in M2.
 
 ## Architecture guardrails
 
-Keep a modular monolith. SQLite is the durable job/index store; Markdown remains user-owned and portable. Application services coordinate interfaces; adapters isolate providers; knowledge contracts isolate extraction from synthesis. No Kafka, Kubernetes, mandatory cloud, media archive, anti-bot bypass or speculative microservices. Avoid breaking frozen v1 contracts without migration and deprecation policy. No paywall on security, privacy or data export.
+Keep a modular monolith. SQLite is the durable job/index store; Markdown remains user-owned and portable. The core never depends on Obsidian or any other integration; integrations consume the core through versioned interfaces. Application services coordinate interfaces; adapters isolate providers; knowledge contracts isolate extraction from synthesis. No Kafka, Kubernetes, mandatory cloud, media archive, anti-bot bypass or speculative microservices. Avoid breaking frozen v1 contracts without migration and deprecation policy. No paywall on security, privacy or data export.
 
 ## Execution order and definition of done
 
-Start with RW-101–105, RW-201–208 and RW-301–303; website accuracy can run in parallel. Then complete M3, establish benchmark baseline, build M4, and ship Studio/RAG on verified contracts. Do not start graph UI or new platforms before evidence integrity.
+1. M1: ship 0.1.6 behind the release gate (RW-101 to RW-106).
+2. AR-1, AR-2, then M2 durability (RW-201 to RW-204).
+3. AR-3, M3 evidence and the M2 security boundary (RW-301 to RW-306, RW-206 to RW-208).
+4. Knowledge Library MVP (AR-4 to AR-7, absorbing RW-401 and part of RW-404).
+5. Cross-component clean-install and end-to-end tests, threat model, then a go or no-go for an external beta.
+
+Do not start graph UI or new platforms before evidence integrity.
 
 Every PR: scoped change, tests (including negative paths), compatibility/migration note, documentation, security/privacy impact, and measurable acceptance evidence. Use feature PRs rather than direct large commits; require CI and review for release-critical changes. Keep test fixtures free of credentials and private media. Record baseline commit, corpus version, provider/model, OS and results. Mark checklist complete only with linked evidence; mark released only after public artifact verification.
 
 ## Review sources and limitations
 
-- [PR #8](https://github.com/AtaCanYmc/reels-wiki/pull/8), [PR #14](https://github.com/AtaCanYmc/reels-wiki/pull/14), [PR list](https://github.com/AtaCanYmc/reels-wiki/pulls?q=is%3Apr)
+- [PR #8](https://github.com/AtaCanYmc/reels-wiki/pull/8), [PR #14](https://github.com/AtaCanYmc/reels-wiki/pull/14), [PR #15](https://github.com/AtaCanYmc/reels-wiki/pull/15), [PR list](https://github.com/AtaCanYmc/reels-wiki/pulls?q=is%3Apr)
 - [Queue](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/storage/sqlite_queue.py), [runner](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/runner.py), [extractor](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/extractor.py), [evidence](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/knowledge/evidence.py)
 - [HTTP](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/interfaces/http_server.py), [benchmark](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/benchmarks/run_benchmark.py), [website source](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/site/index.html), [CI](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/.github/workflows/ci.yml)
 
-Static review only; live website and PyPI could not be fetched. No local tests, exploit reproduction, live provider benchmarks, store verification or repository mutations were performed. Pending tasks include verification of existing implementations, not claims that all listed capabilities are absent.
+The 2026-12-17 revalidation checked PyPI (0.1.2 to 0.1.5 published), CI runs, open PRs and a local test run. No exploit reproduction, live provider benchmarks or store verification were performed. Pending tasks include verification of existing implementations, not claims that all listed capabilities are absent.

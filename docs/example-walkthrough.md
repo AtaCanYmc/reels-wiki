@@ -18,7 +18,7 @@ reels-sync ingest "https://www.instagram.com/p/Df44o7WhunQ/?hl=tr"
 
 1. Extracts the 11-character shortcode `Df44o7WhunQ` and normalizes `/p/Df44o7WhunQ/?hl=tr` to `https://www.instagram.com/reel/Df44o7WhunQ/`.
 2. Checks `sources/.reels_index.json` to ensure `Df44o7WhunQ` is not already tracked.
-3. Appends a `pending` snapshot to `inbox/reels-queue.jsonl` and updates `sources/.reels_index.json`.
+3. Inserts a `pending` job into `sources/.reels_queue.sqlite` (mirrored to `inbox/reels-queue.jsonl` for portability) and updates `sources/.reels_index.json`.
 
 ### Step 2: Dry-Run Queue Check
 

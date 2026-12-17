@@ -12,7 +12,7 @@ The Telegram bot provides a mobile capture inbox. Instead of manually copying Re
 flowchart LR
     A["Instagram Mobile App"] -->|"Share Reel"| B["Telegram Bot"]
     B -->|"Long polling"| C["reels-sync telegram"]
-    C -->|"Verify TELEGRAM_ALLOWED_CHAT_ID"| D["Queue (inbox/reels-queue.jsonl)"]
+    C -->|"Verify TELEGRAM_ALLOWED_CHAT_ID"| D["Queue (sources/.reels_queue.sqlite)"]
     D -->|"reels-sync process"| E["Obsidian Vault Notes"]
 ```
 
@@ -97,6 +97,6 @@ To verify end-to-end capture:
 
 ## 5. Operational Notes
 
-- **Enqueue only**: `reels-sync telegram` only parses Instagram URLs and appends them to `inbox/reels-queue.jsonl`. Schedule periodic `reels-sync process --limit 10` runs via `cron` or macOS `launchd` to digest incoming links automatically.
+- **Enqueue only**: `reels-sync telegram` only parses Instagram URLs and enqueues them in `sources/.reels_queue.sqlite`. Schedule periodic `reels-sync process --limit 10` runs via `cron` or macOS `launchd` to digest incoming links automatically.
 - **Deduplication**: Shared URLs are normalized to 11-character shortcodes and checked against `sources/.reels_index.json`, so duplicate sends are ignored.
 - **Token redaction**: Network error logs from the Telegram client automatically redact the bot token before writing output.

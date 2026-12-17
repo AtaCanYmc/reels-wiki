@@ -11,7 +11,7 @@
 [![Website](https://img.shields.io/badge/website-atacanymc.github.io-0A66C2?logo=githubpages&logoColor=white)](https://atacanymc.github.io/reels-wiki/)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-reels--wiki%20Capture-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/reels-wiki-capture/cenhmdpdngcmjhhllfmgndkcgmfcefhc)
 
-Turn saved Instagram Reels, TikToks, and YouTube Shorts into searchable, connected, evidence-backed Markdown notes. Local-first, open-source, and built for Obsidian.
+Turn saved Instagram Reels, TikToks, and YouTube Shorts into searchable, evidence-backed knowledge you can find again. Local-first and open-source. Notes are plain Markdown in any folder you choose; Obsidian works out of the box but is not required.
 
 Available interfaces: CLI (`reels-sync`), Python SDK (`reels_wiki`), MCP server (`reels-wiki-mcp`), Telegram capture bot (`reels-wiki-telegram`), local HTTP server & dashboard (`reels-sync serve`), browser extension (`extension/`), native Obsidian plugin (`obsidian-plugin/`), and Agent Skill (`SKILL.md`).
 
@@ -123,7 +123,7 @@ Run the interactive setup wizard to generate `config.yaml` and `.env`, then run 
 reels-sync init
 ```
 
-Or copy the example configuration manually and set `vault_path` to your Obsidian LLM Wiki root directory:
+Or copy the example configuration manually and set `vault_path` to the Markdown folder that should receive notes (an existing Obsidian vault works as-is):
 
 ```bash
 cp config.example.yaml config.yaml
@@ -300,7 +300,7 @@ process_queue(cfg, limit=3)
 
 Every incoming URL variant (`/reel/`, `/reels/`, `/p/`, `/tv/`, optional `/<user>/`, and tracking query parameters) is reduced to its 11-character shortcode and normalized to `https://www.instagram.com/reel/<shortcode>/`.
 
-`sources/.reels_queue.sqlite` (SQLite Queue Engine V2, WAL mode) is the authoritative queue store with transactional state transitions, worker leases, dead-letter tracking, and an audit event log. Legacy `inbox/reels-queue.jsonl` files migrate losslessly on first run, and v1 JSONL + `sources/.reels_index.json` mirrors remain supported for backward compatibility and portable export (`QueueManager.export_jsonl()`). Items left in `processing` after a crash are automatically recovered via lease expiration. A forced re-run reuses the existing `note_path` and preserves user edits to `status`, `created`, and any Markdown outside `<!-- reels-wiki:generated:start/end -->`.
+`sources/.reels_queue.sqlite` (SQLite Queue Engine V2, WAL mode) is the authoritative queue store with transactional state transitions, worker leases, dead-letter tracking, and an audit event log. Legacy `inbox/reels-queue.jsonl` files migrate losslessly on first run, and v1 JSONL + `sources/.reels_index.json` mirrors remain supported for backward compatibility and portable export (`QueueManager.export_jsonl()`). Items left in `processing` by a crashed run are returned to `pending` (or `dead_letter` once attempts are exhausted) at the start of the next run, and runs are serialized by a per-vault process lock. Worker leases with heartbeats exist in the store but are not yet used by the runner (planned in [ROADMAP.md](ROADMAP.md), M2). A forced re-run reuses the existing `note_path` and preserves user edits to `status`, `created`, and any Markdown outside `<!-- reels-wiki:generated:start/end -->`.
 
 ### Step 2: Multimodal extraction modes (`fast`, `balanced`, `deep`, `offline`, `custom`)
 
