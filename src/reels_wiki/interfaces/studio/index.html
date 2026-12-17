@@ -24,7 +24,7 @@
   <nav id="nav" aria-label="Studio panels">
     <button data-panel="diagnostics" class="active">System Diagnostics</button>
     <button data-panel="queue">Queue Inspector</button>
-    <button disabled title="Arrives in a later Studio PR">Evidence Inspector</button>
+    <button data-panel="evidence">Evidence Inspector</button>
     <button disabled title="Arrives in a later Studio PR">Capture Playground</button>
     <button disabled title="Arrives in a later Studio PR">Processing Lab</button>
     <button disabled title="Arrives in a later Studio PR">Knowledge Review</button>
@@ -47,6 +47,26 @@
         <div id="q-detail-card" class="cards"></div>
         <h3>Events</h3>
         <div id="q-events"></div>
+      </div>
+    </section>
+    <section id="panel-evidence" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Evidence Inspector</h2>
+        <button id="e-refresh">Refresh sources</button>
+      </div>
+      <p class="muted">Pick a source to see its evidence on a time line, trace any segment to its capture, artifact, run and items, and open its processing runs.</p>
+      <div id="e-sources"></div>
+      <div id="e-source" hidden>
+        <h3 id="e-title"></h3>
+        <p id="e-sub" class="muted"></p>
+        <div id="e-timeline" class="timeline"></div>
+        <div class="split">
+          <div><h3>Segments</h3><div id="e-segments"></div></div>
+          <div><h3>Trace</h3><div id="e-trace" class="muted">Select a segment.</div></div>
+        </div>
+        <h3>Processing runs</h3>
+        <div id="e-runs"></div>
+        <div id="e-run" hidden><h3 id="e-run-title"></h3><div id="e-run-body"></div></div>
       </div>
     </section>
     <section id="panel-diagnostics" class="panel">
