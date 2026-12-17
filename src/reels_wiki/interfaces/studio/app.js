@@ -1455,10 +1455,12 @@ async function bootstrap() {
   showPanel(currentPanel);
 }
 
-const PANELS = { setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
+const PANELS = new Map(Object.entries({ setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
 let currentPanel = 'diagnostics';
 function showPanel(name) {
-  if (!PANELS[name]) name = 'diagnostics';
+  // A Map, not a plain object: names such as 'toString' from the address bar must not resolve to a function.
+  const load = PANELS.get(name) || PANELS.get('diagnostics');
+  if (!PANELS.has(name)) name = 'diagnostics';
   currentPanel = name;
   for (const b of document.querySelectorAll('#nav button[data-panel]')) {
     b.classList.toggle('active', b.dataset.panel === name);
@@ -1469,7 +1471,7 @@ function showPanel(name) {
   // Deep link: the address keeps the open panel (#queue, #review...), so a reload or a shared link lands here.
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   document.title = $('panel-' + name).querySelector('h2').textContent + ' · reels-wiki Studio';
-  PANELS[name]();
+  load();
 }
 
 function init() {
@@ -1537,7 +1539,7 @@ function init() {
   const m = location.hash.match(/^#token=([A-Za-z0-9_\-.~]{8,256})$/);
   if (m) { sessionStorage.setItem(TOKEN_KEY, m[1]); history.replaceState(null, '', location.pathname); }
   const wanted = location.hash.slice(1);
-  if (PANELS[wanted] && wanted !== 'setup') currentPanel = wanted;
+  if (PANELS.has(wanted) && wanted !== 'setup') currentPanel = wanted;
   updateConn();
   $('logfilter').addEventListener('input', filterLogs);
   $('logcopy').addEventListener('click', (ev) => copyText(visibleLogText(), ev.target));
