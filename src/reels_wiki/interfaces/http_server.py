@@ -9,11 +9,13 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..core.config import Config, ConfigError, load_config
 from ..core.utils import redact_secrets
 from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
+from ..library import api as library_api
+from ..library.store import LibraryStore
 from ..pipeline.runner import process_queue, reprocess
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
@@ -184,6 +186,12 @@ def make_http_server(
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if route.startswith("/v1/"):
+                if not self._authorized():
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                self._handle_v1(route, qs)
+                return
             if route not in {"/stats", "/queue", "/search"}:
                 self._send_json(404, {"error": "Not found"})
                 return
@@ -220,6 +228,41 @@ def make_http_server(
                 if not ok:
                     return
                 self._send_json(200, search_vault(vault, q, limit=limit if limit is not None else 10))
+
+        def _handle_v1(self, route: str, qs: dict[str, list[str]]) -> None:
+            """Read-only API v1 over the library (AR-7). The unversioned routes above are v0 and unchanged."""
+            store = LibraryStore(library)
+            if route == "/v1/stats":
+                self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
+                return
+            if route == "/v1/library/search":
+                q = (qs.get("q", [""])[0] or "").strip()
+                if not q:
+                    self._send_json(400, {"error": "Missing query parameter 'q'"})
+                    return
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 10)
+                if ok:
+                    self._send_json(200, library_api.search_library(store, q, limit=limit))
+                return
+            if route == "/v1/library/sources":
+                ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 20)
+                ok2, offset = self._parse_int(qs.get("offset", [None])[0], "offset", 0) if ok else (False, None)
+                if ok and ok2:
+                    self._send_json(200, library_api.list_sources(store, limit=limit, offset=offset or 0))
+                return
+            for prefix, getter, kind in (
+                ("/v1/library/sources/", library_api.get_source, "source"),
+                ("/v1/library/items/", library_api.get_item, "item"),
+            ):
+                if route.startswith(prefix) and len(route) > len(prefix):
+                    key = unquote(route[len(prefix):])
+                    found = getter(store, key)
+                    if found is None:
+                        self._send_json(404, {"api_version": library_api.API_VERSION, "error": f"unknown {kind}"})
+                    else:
+                        self._send_json(200, found)
+                    return
+            self._send_json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):

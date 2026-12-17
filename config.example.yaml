@@ -48,5 +48,8 @@ queue:
   lease_ttl_seconds: 120
   heartbeat_seconds: 40      # at most half of lease_ttl_seconds
 
+mcp:
+  write_tools: false         # true adds enqueue/import/process/reprocess MCP tools
+
 library:
   enabled: false             # also record sources, artifacts and evidence in sources/library.sqlite

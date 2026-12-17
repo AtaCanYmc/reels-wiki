@@ -136,7 +136,7 @@ cp config.example.yaml config.yaml
 3. `./config.yaml` in the current working directory
 4. `~/.config/reels-wiki/config.yaml`
 
-You can override `vault_path` at runtime with `--vault <path>` or `$REELS_WIKI_VAULT`. Capture data (queue, artifacts) lives under `library_path`, which defaults to the vault; with only `library_path` set, capture works without a vault (see [Configuration](docs/configuration.md#library-path-library_path)). Unknown keys in `config.yaml` are rejected on load to catch typos early.
+You can override `vault_path` at runtime with `--vault <path>` or `$REELS_WIKI_VAULT`. Capture data (queue, artifacts) lives under `library_path`, which defaults to the vault; with only `library_path` set, reels-wiki runs without a vault and processing writes to the knowledge library instead of Markdown notes (see [Configuration](docs/configuration.md#library-path-library_path)). Unknown keys in `config.yaml` are rejected on load to catch typos early.
 
 ### Step 3: Add API keys in `.env`
 
@@ -292,7 +292,7 @@ Add the server to your MCP client configuration:
 }
 ```
 
-Exposed MCP tools: `enqueue_reel`, `import_ig_export`, `process_reels_queue`, `get_queue_stats`, `reprocess_reel`, `search_vault_notes`.
+Read-only MCP tools (default): `get_queue_stats`, `search_vault_notes`, `search_library`, `get_library_source`, `get_library_item`. Write tools (`enqueue_reel`, `import_ig_export`, `process_reels_queue`, `reprocess_reel`) need `mcp: {write_tools: true}` in `config.yaml`. See [docs/cli-and-mcp.md](docs/cli-and-mcp.md).
 
 ### Python SDK
 

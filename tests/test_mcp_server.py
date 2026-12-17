@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from reels_wiki.core.config import Config
+from reels_wiki.core.config import Config, McpConfig
 from reels_wiki.interfaces.mcp_server import create_mcp_server
 
 
@@ -15,26 +15,44 @@ def _call_tool_json(server, name: str, args: dict) -> dict:
     return json.loads(contents[0].text)
 
 
-def test_mcp_server_registers_expected_tools(tmp_path: Path) -> None:
-    server = create_mcp_server(Config(vault_path=tmp_path))
-    tools = asyncio.run(server.list_tools())
-    names = {t.name for t in tools}
+READ_TOOLS = {"get_queue_stats", "search_vault_notes", "search_library", "get_library_source", "get_library_item"}
+WRITE_TOOLS = {"enqueue_reel", "import_ig_export", "process_reels_queue", "reprocess_reel"}
 
-    assert names == {
-        "enqueue_reel",
-        "import_ig_export",
-        "process_reels_queue",
-        "get_queue_stats",
-        "reprocess_reel",
-        "search_vault_notes",
-    }
+
+def _writable(tmp_path: Path) -> Config:
+    return Config(vault_path=tmp_path, mcp=McpConfig(write_tools=True))
+
+
+def test_mcp_server_is_read_only_by_default(tmp_path: Path) -> None:
+    tools = asyncio.run(create_mcp_server(Config(vault_path=tmp_path)).list_tools())
+    assert {t.name for t in tools} == READ_TOOLS
     for tool in tools:
         schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
         assert schema["type"] == "object"
+        assert "vault_path" not in schema.get("properties", {})  # no per-call path (RW-208)
+        ann = tool.annotations
+        assert ann is not None and ann.read_only_hint is True and ann.destructive_hint is False
+
+
+def test_mcp_write_tools_are_opt_in(tmp_path: Path) -> None:
+    tools = asyncio.run(create_mcp_server(_writable(tmp_path)).list_tools())
+    assert {t.name for t in tools} == READ_TOOLS | WRITE_TOOLS
+    for tool in tools:
+        schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
+        assert "vault_path" not in schema.get("properties", {})
+        assert tool.annotations.read_only_hint is (tool.name in READ_TOOLS)
+
+
+def test_library_read_tools_return_api_v1(tmp_path: Path) -> None:
+    server = create_mcp_server(Config(vault_path=tmp_path))
+    found = _call_tool_json(server, "search_library", {"query": "anything"})
+    assert found["api_version"] == 1 and found["hits"] == []
+    missing = _call_tool_json(server, "get_library_source", {"source_id": "ig:nope"})
+    assert missing["api_version"] == 1 and "unknown source" in missing["error"]
 
 
 def test_mcp_tools_delegate_and_return_json(tmp_path: Path) -> None:
-    server = create_mcp_server(Config(vault_path=tmp_path))
+    server = create_mcp_server(_writable(tmp_path))
 
     with patch("reels_wiki.interfaces.mcp_server.enqueue", return_value={"enqueued": True, "shortcode": "ABC12345678"}):
         enq = _call_tool_json(server, "enqueue_reel", {"url": "https://www.instagram.com/reel/ABC12345678/"})

@@ -4,15 +4,14 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from filelock import FileLock, Timeout
 
 from ..core.config import Config
-from ..core.models import QueueItem, RawReelArtifact
+from ..core.exporter import NoteContext, get_exporter
+from ..core.models import AtomicNoteSynthesis, QueueItem, RawReelArtifact
 from ..ingestion.queue_manager import QueueManager
-from ..vault.context import VaultContext
-from ..vault.writer import write_synthesis
 from .extractor import ExtractionError, artifact_path, extract_reel, load_artifact, save_artifact
 from .lease import LeaseKeeper, LeaseLost, classify_error, worker_id
 from .library_sync import commit_artifact
@@ -21,8 +20,29 @@ from .synthesizer import synthesize
 Progress = Callable[[dict], None]
 
 
-def _ctx(cfg: Config) -> VaultContext:
-    return VaultContext.load(cfg.vault_path, allowed_override=cfg.allowed_folders, default_folder=cfg.default_folder)
+NOTE_EXPORTER = "obsidian"
+LIBRARY_ONLY_EXPORTER = "none"
+
+
+def _exporter_name(cfg: Config) -> str:
+    """Notes go to the vault when one is configured; without one the library is the only output (step 12)."""
+    return NOTE_EXPORTER if cfg.has_vault else LIBRARY_ONLY_EXPORTER
+
+
+def _library_only(cfg: Config) -> bool:
+    return not cfg.has_vault
+
+
+def _ctx(cfg: Config) -> NoteContext:
+    """Folders, tags and note names the synthesizer works with, from the note exporter (AR-6)."""
+    return get_exporter(_exporter_name(cfg)).context(cfg)
+
+
+def write_synthesis(queue: QueueManager, ctx: NoteContext, artifact: RawReelArtifact, syn: AtomicNoteSynthesis,
+                    *, cfg: Config | None = None, **kwargs: Any) -> dict:
+    """Write the note through the note exporter. Kept under this name so existing callers and test patches work."""
+    name = _exporter_name(cfg) if cfg is not None else NOTE_EXPORTER
+    return get_exporter(name).write(queue, ctx, artifact, syn, **kwargs)
 
 
 def _acquire_process_lock(vault_path: Path) -> FileLock | None:
@@ -95,6 +115,7 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
         template_path=cfg.template_path,
         enable_backlinks=cfg.enable_backlinks,
         lease_token=token,
+        cfg=cfg,
     )
     result["warnings"] = artifact.warnings + ([library_warning] if library_warning else [])
     result["steps"] = artifact.steps_used
@@ -105,14 +126,20 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
 
 
 def _library_commit(cfg: Config, artifact: RawReelArtifact, token: str | None, keeper: LeaseKeeper | None) -> str | None:
-    """Dual-write to the library (``library.enabled``). The library is derived data, so a failure here is a
-    warning, not a failed job: ``reels-sync library doctor --repair`` re-imports what is missing (Q-4)."""
-    if not cfg.library.enabled:
+    """Record the artifact (and any knowledge result) in the library.
+
+    With a vault this is a dual-write behind ``library.enabled``: the library is derived data, so a failure is a
+    warning and ``reels-sync library doctor --repair`` re-imports what is missing (Q-4). Without a vault the
+    library is the only output, so it is always written and a failure fails the job."""
+    library_only = _library_only(cfg)
+    if not (cfg.library.enabled or library_only):
         return None
     _checkpoint(keeper, artifact.shortcode)
     try:
         commit_artifact(cfg.library_root, artifact, job_shortcode=artifact.shortcode, lease_token=token)
     except Exception as exc:  # noqa: BLE001
+        if library_only:
+            raise  # without a vault the library is the only output, so the job fails and is retried
         return f"library commit failed, run 'reels-sync library doctor --repair': {type(exc).__name__}: {str(exc)[:200]}"
     return None
 
@@ -246,9 +273,6 @@ def process_queue(
     on_event: Progress | None = None,
 ) -> dict:
     """Process pending items (and optionally failed ones). Only one processor may run per vault at a time."""
-    if not cfg.has_vault:
-        return {"error": "process needs vault_path: notes are written to the Obsidian vault (only library_path is set)",
-                "processed": 0}
     queue = QueueManager(cfg.library_root)
     queue._ensure_dirs()
     lock = _acquire_process_lock(cfg.library_root)
@@ -280,9 +304,6 @@ def process_queue(
 
 def reprocess(cfg: Config, shortcodes: list[str] | None = None, *, all_items: bool = False, on_event: Progress | None = None) -> dict:
     """Re-synthesize from stored ``sources/reels/*.json`` artifacts: no downloads, no transcription cost."""
-    if not cfg.has_vault:
-        return {"error": "reprocess needs vault_path (only library_path is set)", "selected": 0, "processed": 0,
-                "skipped": 0, "failed": 0, "results": []}
     queue = QueueManager(cfg.library_root)
     queue._ensure_dirs()
     lock = _acquire_process_lock(cfg.library_root)

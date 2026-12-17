@@ -218,7 +218,7 @@ def test_cli_init_creates_config_and_env(tmp_path: Path, monkeypatch: pytest.Mon
     env_path = tmp_path / ".env"
 
     prompt_answers = iter([str(vault), "ideas, tools", "ideas", "chrome", "groq", "tr", "groq", "gemini", "gsk_test_123", ""])
-    confirm_answers = iter([False, True, False])
+    confirm_answers = iter([True, False, True, False])  # first: use a vault
     with (
         patch("reels_wiki.interfaces.cli.Prompt.ask", side_effect=lambda *a, **kw: next(prompt_answers)),
         patch("reels_wiki.interfaces.cli.Confirm.ask", side_effect=lambda *a, **kw: next(confirm_answers)),
@@ -270,7 +270,7 @@ def test_cli_init_ollama_and_whisper_off(tmp_path: Path, monkeypatch: pytest.Mon
             "",
         ]
     )
-    confirm_answers = iter([True, False, False])
+    confirm_answers = iter([True, True, False, False])  # first: use a vault
     with (
         patch("reels_wiki.interfaces.cli.Prompt.ask", side_effect=lambda *a, **kw: next(prompt_answers)),
         patch("reels_wiki.interfaces.cli.Confirm.ask", side_effect=lambda *a, **kw: next(confirm_answers)),
@@ -290,6 +290,26 @@ def test_cli_init_ollama_and_whisper_off(tmp_path: Path, monkeypatch: pytest.Mon
     assert cfg.synthesis.ollama_base_url == "http://127.0.0.1:11434/v1"
     assert cfg.synthesis.ollama_model == "qwen2.5:14b"
     assert cfg.synthesis.fallback_provider is None
+
+
+def test_cli_init_defaults_to_a_library_without_a_vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "REELS_WIKI_VAULT", "REELS_WIKI_LIBRARY"):
+        monkeypatch.delenv(key, raising=False)
+    lib = tmp_path / "my-library"
+    cfg_path = tmp_path / "config.yaml"
+    env_path = tmp_path / ".env"
+    prompt_answers = iter([str(lib), "skip", "off", "groq", "none", "", ""])
+    confirm_answers = iter([False, True, False])  # no vault, vision on, no Telegram
+    with (
+        patch("reels_wiki.interfaces.cli.Prompt.ask", side_effect=lambda *a, **kw: next(prompt_answers)),
+        patch("reels_wiki.interfaces.cli.Confirm.ask", side_effect=lambda *a, **kw: next(confirm_answers)),
+        patch("reels_wiki.interfaces.cli.shutil.which", return_value="/usr/bin/ffmpeg"),
+    ):
+        rc = cli.main(["--config", str(cfg_path), "init", "--env-path", str(env_path)])
+    assert rc == 0 and lib.is_dir()
+    cfg = load_config(path=cfg_path)
+    assert cfg.has_vault is False and cfg.library_root == lib.resolve()
+    assert "vault_path" not in cfg_path.read_text(encoding="utf-8")
 
 
 def test_cli_init_respects_existing_without_force(tmp_path: Path) -> None:

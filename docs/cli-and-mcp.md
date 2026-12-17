@@ -96,11 +96,37 @@ reels-sync search "ffmpeg framing" --backend ollama
 
 Run via `reels-wiki-mcp` or `reels-sync mcp` over `stdio` transport.
 
+The server is read-only by default. Tools act on the configured library and vault; no tool accepts a per-call `vault_path`. Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`) where the installed SDK supports them.
+
+Read-only tools (always on):
+
 | Tool | Parameters | Description |
 | :--- | :--- | :--- |
-| `enqueue_reel` | `url`, `source="mcp"`, `force=False`, `vault_path=None` | Enqueue URL with shortcode deduplication |
-| `import_ig_export` | `export_path`, `reels_only=False`, `force=False`, `vault_path=None` | Bulk-import Instagram data export |
-| `process_reels_queue` | `limit=10`, `dry_run=False`, `retry_failed=False`, `force=False`, `vault_path=None` | Process pending queue items |
-| `get_queue_stats` | `vault_path=None` | Return index status counts and artifact count |
-| `reprocess_reel` | `shortcode=None`, `all_items=False`, `vault_path=None` | Re-synthesize from stored `sources/reels/<code>.json` artifacts |
-| `search_vault_notes` | `query`, `limit=10`, `backend="none"`, `vault_path=None` | Search Markdown notes inside the vault via hybrid keyword + local embedding index |
+| `get_queue_stats` | none | Return index status counts and artifact count |
+| `search_vault_notes` | `query`, `limit=10`, `backend="none"` | Search Markdown notes inside the vault via hybrid keyword + local embedding index |
+| `search_library` | `query`, `limit=10` | Full-text search of library items and evidence, with cited excerpts and times (API v1) |
+| `get_library_source` | `source_id` | One source (for example `ig:<shortcode>`) with its evidence and items (API v1) |
+| `get_library_item` | `item_id` | One knowledge item with resolved citations (API v1) |
+
+Write tools, registered only with `mcp: {write_tools: true}` in `config.yaml`:
+
+| Tool | Parameters | Description |
+| :--- | :--- | :--- |
+| `enqueue_reel` | `url`, `source="mcp"`, `force=False` | Enqueue URL with shortcode deduplication |
+| `import_ig_export` | `export_path`, `reels_only=False`, `force=False` | Bulk-import Instagram data export |
+| `process_reels_queue` | `limit=10`, `dry_run=False`, `retry_failed=False`, `force=False` | Process pending queue items |
+| `reprocess_reel` | `shortcode=None`, `all_items=False` | Re-synthesize from stored `sources/reels/<code>.json` artifacts |
+
+Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no longer a tool parameter. Set `mcp.write_tools: true` to get the write tools back, and run one server per vault if you used `vault_path` to switch vaults.
+
+## HTTP read API v1
+
+`reels-sync serve` also serves a versioned, read-only API over the library. It needs the same token as the other routes. Every response has `api_version: 1`; version 1 only ever gains fields. The unversioned routes (`/stats`, `/queue`, `/search`, `/ingest`, `/process`, `/reprocess`, `/digest`) are unchanged.
+
+| Route | Description |
+| :--- | :--- |
+| `GET /v1/stats` | Queue statistics |
+| `GET /v1/library/search?q=&limit=` | Library search (items, evidence, sources) |
+| `GET /v1/library/sources?limit=&offset=` | Sources, newest first, with item counts |
+| `GET /v1/library/sources/<source_id>` | One source with evidence and items |
+| `GET /v1/library/items/<item_id>` | One item with citations |

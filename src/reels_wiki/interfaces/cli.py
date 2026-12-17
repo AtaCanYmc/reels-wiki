@@ -339,24 +339,38 @@ def run_init(
 
     con = get_console()
 
-    # Step 1: Obsidian Vault & Folders
-    con.print("\n[bold cyan][1/4] Obsidian Vault & Folders[/bold cyan]")
-    con.print("[dim]Notes save to <vault_path>/<folder>/<slug>.md with _index.md and _log.md at the vault root.[/dim]")
-    vault_str = Prompt.ask(
-        "Obsidian vault path",
-        default=str(vault_default) if vault_default else "~/Documents/ObsidianVault",
+    # Step 1: Library and optional Obsidian vault. A new install defaults to the library alone (migration
+    # step 12); passing --vault keeps the Obsidian setup. Existing configs are never rewritten here.
+    con.print("\n[bold cyan][1/4] Library & Optional Obsidian Vault[/bold cyan]")
+    use_vault = vault_default is not None or Confirm.ask(
+        "Also write Markdown notes to an Obsidian vault? (the library works without one)", default=False
     )
-    raw_folders = Prompt.ask(
-        "Allowed folders (comma-separated, blank for auto-discovery)",
-        default="",
-    )
-    allowed_folders = [f.strip() for f in raw_folders.split(",") if f.strip()]
-    default_folder_hint = allowed_folders[0] if allowed_folders else ""
-    default_folder = Prompt.ask(
-        "Default fallback folder (blank for auto)",
-        default=default_folder_hint,
-    ).strip()
-    enable_backlinks = Confirm.ask("Enable automatic backlinks in existing notes?", default=False)
+    vault_str = ""
+    library_str = ""
+    allowed_folders: list[str] = []
+    default_folder = ""
+    enable_backlinks = False
+    if use_vault:
+        con.print("[dim]Notes save to <vault_path>/<folder>/<slug>.md with _index.md and _log.md at the vault root.[/dim]")
+        vault_str = Prompt.ask(
+            "Obsidian vault path",
+            default=str(vault_default) if vault_default else "~/Documents/ObsidianVault",
+        )
+        raw_folders = Prompt.ask(
+            "Allowed folders (comma-separated, blank for auto-discovery)",
+            default="",
+        )
+        allowed_folders = [f.strip() for f in raw_folders.split(",") if f.strip()]
+        default_folder_hint = allowed_folders[0] if allowed_folders else ""
+        default_folder = Prompt.ask(
+            "Default fallback folder (blank for auto)",
+            default=default_folder_hint,
+        ).strip()
+        enable_backlinks = Confirm.ask("Enable automatic backlinks in existing notes?", default=False)
+    else:
+        con.print("[dim]Captures, artifacts and the knowledge library live under this folder.[/dim]")
+        library_str = Prompt.ask("Library folder", default="~/reels-wiki-library")
+        Path(library_str).expanduser().mkdir(parents=True, exist_ok=True)
 
     # Step 2: Instagram Extraction & Fallbacks
     con.print("\n[bold cyan][2/4] Instagram Extraction & Fallbacks[/bold cyan]")
@@ -413,7 +427,7 @@ def run_init(
         tg_token = Prompt.ask("TELEGRAM_BOT_TOKEN", password=True, default="")
         tg_chat_id = Prompt.ask("TELEGRAM_ALLOWED_CHAT_ID", default="")
 
-    cfg_data: dict[str, Any] = {"vault_path": vault_str}
+    cfg_data: dict[str, Any] = {"vault_path": vault_str} if use_vault else {"library_path": library_str}
     if allowed_folders:
         cfg_data["allowed_folders"] = allowed_folders
     if default_folder:
@@ -505,7 +519,7 @@ def run_demo(vault: Path | None = None) -> dict[str, Any]:
 
 
 # Commands that only touch the capture queue and library, so they work with library_path alone (AR-1).
-_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram", "library"})
+_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram", "library", "process", "reprocess"})
 
 
 def main(argv: list[str] | None = None) -> int:

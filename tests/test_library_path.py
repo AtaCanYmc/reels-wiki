@@ -75,8 +75,10 @@ def test_vault_commands_refuse_without_a_vault(tmp_path: Path) -> None:
     cfg = load_config(_write_config(tmp_path, library_path=tmp_path / "lib"))
     with pytest.raises(ConfigError, match="needs vault_path"):
         cfg.require_vault("digest")
-    assert "needs vault_path" in process_queue(cfg)["error"]
-    assert "needs vault_path" in reprocess(cfg, ["DAbCdEfGhIj"])["error"]
+    # Since migration step 12, process and reprocess run without a vault and write only to the library
+    # (tests/test_library_only.py); with nothing queued they simply do nothing.
+    assert "error" not in process_queue(cfg) and process_queue(cfg)["selected"] == 0
+    assert reprocess(cfg, ["DAbCdEfGhIj"])["processed"] == 0  # no stored artifact: nothing to re-synthesize
 
 
 def test_cli_capture_and_stats_work_with_only_a_library(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -93,8 +95,9 @@ def test_cli_capture_and_stats_work_with_only_a_library(tmp_path: Path, capsys: 
     stats = json.loads(capsys.readouterr().out)
     assert stats["total"] == 1 and stats["pending"] == 1
 
-    assert cli.main(["--json", "--config", str(cfg_path), "process", "--dry-run"]) == 1
-    assert "needs vault_path" in capsys.readouterr().out
+    # since migration step 12, process runs without a vault (library-only output)
+    assert cli.main(["--json", "--config", str(cfg_path), "process", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["selected"] == 1
 
 
 def test_queue_follows_library_path_when_both_are_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

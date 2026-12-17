@@ -92,6 +92,14 @@ class LibraryConfig(BaseModel):
     enabled: bool = False
 
 
+class McpConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # AR-7: the MCP server exposes read-only tools unless this is true. Write tools (enqueue, import, process,
+    # reprocess) act on the configured library and vault only; no tool takes a per-call vault_path.
+    write_tools: bool = False
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -112,6 +120,7 @@ class Config(BaseModel):
     queue: QueueConfig = Field(default_factory=lambda: QueueConfig())
     artifacts: ArtifactsConfig = Field(default_factory=lambda: ArtifactsConfig())
     library: LibraryConfig = Field(default_factory=lambda: LibraryConfig())
+    mcp: McpConfig = Field(default_factory=lambda: McpConfig())
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)
