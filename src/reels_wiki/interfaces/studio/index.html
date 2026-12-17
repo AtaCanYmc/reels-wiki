@@ -29,9 +29,12 @@
     <button data-panel="processing">Processing Lab</button>
     <button data-panel="review">Knowledge Review</button>
     <button data-panel="search">Search Workbench</button>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <button data-panel="setup">Settings: Setup wizard</button>
   </nav>
   <main>
     <p id="status" class="status" role="status"></p>
+    <div id="setup-banner" class="hint" hidden></div>
     <section id="panel-queue" class="panel" hidden>
       <div class="panel-head">
         <h2>Queue Inspector</h2>
@@ -199,6 +202,128 @@
         <h3>Processing runs</h3>
         <div id="e-runs"></div>
         <div id="e-run" hidden><h3 id="e-run-title"></h3><div id="e-run-body"></div></div>
+      </div>
+    </section>
+    <section id="panel-setup" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Setup wizard</h2>
+        <button type="button" id="w-exit">Save progress and exit</button>
+      </div>
+      <ol id="w-steps" class="w-steps" aria-label="Setup progress">
+        <li data-step="1">Welcome</li><li data-step="2">System check</li><li data-step="3">Storage</li>
+        <li data-step="4">AI providers</li><li data-step="5">Integrations</li><li data-step="6">Review</li>
+      </ol>
+      <p class="hint" id="w-readonly" hidden>This Studio can show the setup but not save it. Start <span class="mono">reels-sync studio --setup</span>, or set <span class="mono">http.write_api: true</span>.</p>
+
+      <div class="w-step" data-step="1">
+        <h3>Welcome</h3>
+        <div id="w-state" class="w-state"></div>
+        <p class="muted">reels-wiki turns saved reels into a searchable knowledge library on this computer. Pick how much you want to set up now; you can come back here any time from Settings.</p>
+        <div class="w-choices" role="radiogroup" aria-label="Setup mode">
+          <label class="w-choice"><input type="radio" name="w-mode" value="quick" checked>
+            <strong>Quick setup</strong><span>Recommended. A Knowledge Library in your home folder and one AI provider. Sensible defaults for the rest.</span></label>
+          <label class="w-choice"><input type="radio" name="w-mode" value="advanced">
+            <strong>Advanced setup</strong><span>Choose storage, a notes folder, fallback provider, transcription, vision and integrations.</span></label>
+          <label class="w-choice"><input type="radio" name="w-mode" value="sandbox">
+            <strong>Sandbox / demo</strong><span>Try the Studio on synthetic reels. No API keys, no network calls, and your real setup is not changed.</span></label>
+        </div>
+      </div>
+
+      <div class="w-step" data-step="2" hidden>
+        <div class="panel-head"><h3>System check</h3><button type="button" id="w-recheck">Check again</button></div>
+        <p class="muted">Required items must pass for processing to work. Optional items only enable extra steps.</p>
+        <div id="w-diag"></div>
+      </div>
+
+      <div class="w-step" data-step="3" hidden>
+        <h3>Storage</h3>
+        <div id="w-storage-normal">
+          <div class="w-choices" role="radiogroup" aria-label="Storage">
+            <label class="w-choice"><input type="radio" name="w-storage" value="library" checked>
+              <strong>Knowledge Library only</strong><span>Recommended. Captures, transcripts and extracted knowledge in one folder, searchable from the Studio, CLI and MCP. No Obsidian needed.</span></label>
+            <label class="w-choice"><input type="radio" name="w-storage" value="obsidian">
+              <strong>Existing Obsidian vault</strong><span>Also write one Markdown note per reel into your vault.</span></label>
+            <label class="w-choice"><input type="radio" name="w-storage" value="markdown">
+              <strong>Any Markdown folder</strong><span>Notes as plain Markdown files in a folder you choose; any editor works.</span></label>
+            <label class="w-choice" data-advanced><input type="radio" name="w-storage" value="custom">
+              <strong>Custom location</strong><span>Put the library anywhere (for example an external drive), with an optional notes folder.</span></label>
+          </div>
+          <label class="stack" id="w-notes-wrap" hidden>Notes folder
+            <input id="w-notes" type="text" spellcheck="false" autocomplete="off" placeholder="~/Documents/ObsidianVault">
+            <span class="w-err" data-for="storage.notes_path"></span></label>
+          <label class="stack" id="w-lib-wrap">Library folder <span class="muted" id="w-lib-note"></span>
+            <input id="w-lib" type="text" spellcheck="false" autocomplete="off" placeholder="~/reels-wiki-library">
+            <span class="w-err" data-for="storage.library_path"></span></label>
+          <label class="inline" id="w-libdb-wrap" hidden><input type="checkbox" id="w-libdb" checked> Also keep the searchable SQLite library (recommended)</label>
+        </div>
+        <div id="w-storage-sandbox" hidden>
+          <label class="stack">Sandbox folder
+            <input id="w-sandbox" type="text" spellcheck="false" autocomplete="off" placeholder="~/reels-wiki-studio-sandbox">
+            <span class="w-err" data-for="sandbox_path"></span></label>
+          <p class="muted">An empty folder (or an earlier sandbox) for synthetic data. The Studio restarts on it in mock mode.</p>
+        </div>
+        <div id="w-where" class="w-where"></div>
+      </div>
+
+      <div class="w-step" data-step="4" hidden>
+        <h3>AI providers</h3>
+        <p class="muted">Keys are saved to the <span class="mono">.env</span> file beside your config, readable only by you. This page never receives a saved key back; leave a field blank to keep the stored one.</p>
+        <div class="w-grid">
+          <label class="stack">Writes notes and knowledge items
+            <select id="w-syn"><option value="groq">Groq (fast, free tier)</option><option value="gemini">Google Gemini</option><option value="ollama">Ollama (local, no key)</option></select></label>
+          <label class="stack" data-advanced>Fallback when it fails
+            <select id="w-fallback"><option value="none">None</option><option value="groq">Groq</option><option value="gemini">Gemini</option><option value="ollama">Ollama</option></select></label>
+          <label class="stack">Audio transcription (reels without subtitles)
+            <select id="w-whisper"><option value="groq">Groq Whisper (cloud)</option><option value="local">Local Whisper (offline, needs faster-whisper)</option><option value="off">Off</option></select></label>
+          <label class="inline w-vision"><input type="checkbox" id="w-vision"> Read video frames with Gemini when a reel has little text or speech</label>
+        </div>
+        <div class="w-grid" id="w-ollama" hidden>
+          <label class="stack">Ollama URL <input id="w-ollama-url" type="text" spellcheck="false" autocomplete="off"><span class="w-err" data-for="providers.ollama_base_url"></span></label>
+          <label class="stack">Ollama model <input id="w-ollama-model" type="text" spellcheck="false" autocomplete="off"></label>
+          <div class="w-test"><button type="button" data-test="ollama">Test connection</button><span class="muted" data-test-out="ollama"></span></div>
+        </div>
+        <div id="w-keys"></div>
+      </div>
+
+      <div class="w-step" data-step="5" hidden>
+        <h3>Integrations</h3>
+        <p class="muted">All optional. Continue to skip them; each can be set up later.</p>
+        <div class="w-cards">
+          <div class="box"><h3>Studio changes</h3>
+            <label class="inline"><input type="checkbox" id="w-writeapi"> Let the Studio capture, process and review (<span class="mono">http.write_api</span>)</label>
+            <p class="muted">Off by default. Even when on, only this computer's Studio page, with the token, can make changes.</p></div>
+          <div class="box"><h3>Obsidian</h3><p class="muted" id="w-obs-text"></p>
+            <label class="inline" id="w-backlinks-wrap"><input type="checkbox" id="w-backlinks"> Add backlinks to related existing notes</label></div>
+          <div class="box"><h3>MCP (AI clients)</h3>
+            <p class="muted">Lets Claude Desktop and other MCP clients search your library. Add this to the client's MCP config:</p>
+            <pre id="w-mcp-snippet" class="w-snippet"></pre>
+            <label class="inline"><input type="checkbox" id="w-mcpwrite"> Also allow enqueue and processing tools (<span class="mono">mcp.write_tools</span>)</label>
+            <p class="muted" id="w-mcp-pkg"></p></div>
+          <div class="box"><h3>Telegram</h3>
+            <label class="inline"><input type="checkbox" id="w-tg"> Capture reels by sending links to your own bot</label>
+            <div id="w-tg-fields" class="w-grid" hidden>
+              <label class="stack">Bot token <input id="w-tg-token" type="password" autocomplete="new-password" spellcheck="false"><span class="w-err" data-for="secrets.telegram_bot_token"></span></label>
+              <label class="stack">Allowed chat id <input id="w-tg-chat" type="text" inputmode="numeric" autocomplete="off"><span class="w-err" data-for="secrets.telegram_allowed_chat_id"></span></label>
+            </div>
+            <p class="muted">Run it with <span class="mono">reels-sync telegram</span>.</p></div>
+          <div class="box"><h3>Browser extension</h3>
+            <p class="muted">Install the extension from the repository's <span class="mono">extension/</span> folder, run <span class="mono">reels-sync serve</span>, and paste the API token it prints into the extension options. Set <span class="mono">REELS_WIKI_HTTP_TOKEN</span> for a token that stays the same.</p></div>
+        </div>
+      </div>
+
+      <div class="w-step" data-step="6" hidden>
+        <h3>Review</h3>
+        <div id="w-review"></div>
+        <label class="inline" id="w-overwrite-wrap" hidden><input type="checkbox" id="w-overwrite"> Replace the existing <span class="mono">config.yaml</span> (a timestamped backup is kept; your data is not touched)</label>
+        <div class="row"><button type="button" id="w-save" class="primary">Save and verify</button><span class="muted" id="w-save-note"></span></div>
+        <div id="w-report"></div>
+      </div>
+
+      <div class="w-nav">
+        <button type="button" id="w-back">Back</button>
+        <span class="grow"></span>
+        <span class="muted" id="w-nav-note"></span>
+        <button type="button" id="w-next" class="primary">Continue</button>
       </div>
     </section>
     <section id="panel-diagnostics" class="panel">

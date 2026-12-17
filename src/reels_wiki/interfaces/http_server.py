@@ -7,6 +7,8 @@ import logging
 import os
 import re
 import secrets
+import tempfile
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -22,7 +24,8 @@ from ..pipeline.runner import process_queue, reprocess
 from ..storage.sqlite_queue import RequeueRefused
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
-from . import studio_api
+from . import setup_service, studio_api
+from .setup_service import SetupPaths
 from .task_runner import TaskBusy, TaskRunner
 
 logger = logging.getLogger("reels_wiki.http")
@@ -37,6 +40,7 @@ _COMMON_SECURITY_HEADERS = (
     ("Referrer-Policy", "no-referrer"),
 )
 _JSON_CSP = "default-src 'none'; frame-ancestors 'none'"
+_NO_VAULT_ERROR = "this route reads or writes Obsidian notes and needs vault_path (only library_path is set)"
 # The legacy dashboard is one inline page, so it keeps inline script and style; framing is still refused.
 _DASHBOARD_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -49,6 +53,11 @@ class ReelsHTTPServer(ThreadingHTTPServer):
 
     auth_token: str | None = None
     task_runner: TaskRunner | None = None
+    # Setup wizard: a server with no usable config serves only the Studio page and /v1/setup/*. When the CLI
+    # owns the serve loop (``reels-sync studio``) it sets ``reloadable``; a saved setup then asks for a reload.
+    setup_mode: bool = False
+    reloadable: bool = False
+    reload_request: dict[str, Any] | None = None
 
 
 def _extract_hostname(host_header: str) -> str:
@@ -62,15 +71,19 @@ def _extract_hostname(host_header: str) -> str:
 
 
 def make_http_server(
-    cfg: Config,
+    cfg: Config | None,
     *,
     host: str = "127.0.0.1",
     port: int = 8765,
     token: str | None = None,
     allowed_origins: set[str] | None = None,
     allow_insecure_no_auth: bool = False,
+    setup_paths: SetupPaths | None = None,
 ) -> ReelsHTTPServer:
-    """Create a configured ``ReelsHTTPServer`` without starting its loop."""
+    """Create a configured ``ReelsHTTPServer`` without starting its loop.
+
+    With ``cfg=None`` the server runs in setup mode: only ``/health``, the Studio page and the setup wizard routes
+    answer, and the wizard may save a configuration (Studio setup wizard)."""
     resolved_token = token if token is not None else os.getenv("REELS_WIKI_HTTP_TOKEN") or None
     auto_generated = False
     if host not in _LOOPBACK_HOSTS and not resolved_token:
@@ -79,7 +92,11 @@ def make_http_server(
         resolved_token = secrets.token_urlsafe(32)
         auto_generated = True
 
-    resolved_cfg = cfg
+    setup_mode = cfg is None
+    paths = setup_paths or setup_service.default_setup_paths()
+    # In setup mode nothing but the setup routes runs, so this stand-in config is never used for I/O.
+    resolved_cfg = cfg if cfg is not None else Config.model_validate(
+        {"vault_path": str(Path(tempfile.gettempdir()) / "reels-wiki-setup-mode")})
     vault: Path = resolved_cfg.vault_path
     library: Path = resolved_cfg.library_root  # queue and artifacts; equals the vault unless library_path is set
     allowed_hosts = _LOOPBACK_HOSTS | {host.lower().strip("[]")}
@@ -225,7 +242,14 @@ def make_http_server(
             qs = parse_qs(parsed.query)
 
             if route == "/health":
-                self._send_json(200, {"ok": True})
+                self._send_json(200, {"ok": True, "setup_mode": True} if setup_mode else {"ok": True})
+                return
+            if setup_mode and route == "/":
+                self.send_response(302)
+                self.send_header("Location", "/studio")
+                self.send_header("Content-Length", "0")
+                self._send_security_headers(_JSON_CSP)
+                self.end_headers()
                 return
             if route == "/":
                 self._send_page(_DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8", _DASHBOARD_CSP)
@@ -242,7 +266,16 @@ def make_http_server(
                 if not self._authorized():
                     self._send_json(401, {"error": "Unauthorized"})
                     return
+                if route.startswith("/v1/setup/"):
+                    self._handle_setup_get(route)
+                    return
+                if setup_mode:
+                    self._setup_required()
+                    return
                 self._handle_v1(route, qs)
+                return
+            if setup_mode:
+                self._setup_required()
                 return
             if route not in {"/stats", "/queue", "/search"}:
                 self._send_json(404, {"error": "Not found"})
@@ -278,6 +311,9 @@ def make_http_server(
                     return
                 ok, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 10)
                 if not ok:
+                    return
+                if not resolved_cfg.has_vault:
+                    self._send_json(409, {"error": _NO_VAULT_ERROR, "hint": "use /v1/library/search"})
                     return
                 self._send_json(200, search_vault(vault, q, limit=limit if limit is not None else 10))
 
@@ -460,6 +496,94 @@ def make_http_server(
                 return
             self._send_json(200, {**version, "task": found})
 
+        # ------------------------------------------------------------------ setup wizard
+        def _setup_required(self) -> None:
+            self._send_json(503, {"api_version": library_api.API_VERSION, "error": "setup required", "setup_required": True,
+                                  "hint": "open /studio to run the setup wizard"})
+
+        def _setup_info(self) -> dict[str, Any]:
+            return {
+                "api_version": library_api.API_VERSION,
+                "setup_mode": setup_mode,
+                "can_save": setup_mode or (resolved_cfg.http.write_api and not resolved_cfg.mock.enabled),
+                "mock": (not setup_mode) and resolved_cfg.mock.enabled,
+                "reloadable": bool(getattr(self.server, "reloadable", False)),
+            }
+
+        def _handle_setup_get(self, route: str) -> None:
+            if route == "/v1/setup/state":
+                self._send_json(200, {**self._setup_info(), **studio_api.redact_tree(setup_service.setup_state(paths))})
+            elif route == "/v1/setup/diagnostics":
+                self._send_json(200, {**self._setup_info(), **studio_api.redact_tree(setup_service.diagnostics(paths))})
+            else:
+                self._send_json(404, {"error": "Not found"})
+
+        def _handle_setup_post(self, route: str) -> None:
+            """Wizard routes. All need the token and no foreign Origin. Saving also needs setup mode (no usable
+            config) or http.write_api, and is refused while the Studio runs a mock sandbox."""
+            version = {"api_version": library_api.API_VERSION}
+            if route not in ("/v1/setup/validate", "/v1/setup/apply", "/v1/setup/verify", "/v1/setup/providers/test"):
+                self._send_json(404, {"error": "Not found"})
+                return
+            if not self._authorized():
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().rstrip("/") not in self._local_origins():
+                self._send_json(403, {**version, "error": "setup routes accept only this server's own loopback origin"})
+                return
+            data = self._read_json_body(allow_empty=route == "/v1/setup/verify")
+            if data is None:
+                return
+            info = self._setup_info()
+            try:
+                if route == "/v1/setup/validate":
+                    draft = setup_service.parse_draft(data.get("draft"))
+                    result = {"validation": setup_service.validate_draft(draft, paths),
+                              "diagnostics": setup_service.diagnostics(paths, draft)}
+                    self._send_json(200, {**info, **studio_api.redact_tree(result)})
+                elif route == "/v1/setup/providers/test":
+                    provider = data.get("provider")
+                    key = data.get("api_key")
+                    base = data.get("ollama_base_url")
+                    result = setup_service.check_provider(
+                        paths, str(provider or ""), api_key=key if isinstance(key, str) else None,
+                        ollama_base_url=base if isinstance(base, str) else None, offline=info["mock"])
+                    self._send_json(200, {**info, **result})
+                elif route == "/v1/setup/verify":
+                    self._send_json(200, {**info, **studio_api.redact_tree(setup_service.verify_install(paths))})
+                else:
+                    self._setup_apply(data, info)
+            except setup_service.SetupInvalid as exc:
+                self._send_json(400, {**version, "error": "invalid setup", "errors": exc.errors})
+            except setup_service.SetupConflict as exc:
+                self._send_json(409, {**version, "error": str(exc), "reason": exc.reason,
+                                      "current_sha256": exc.current_sha256})
+            except setup_service.SetupError as exc:
+                self._send_json(exc.status, {**version, "error": redact_secrets(str(exc))})
+
+        def _setup_apply(self, data: dict[str, Any], info: dict[str, Any]) -> None:
+            if info["mock"]:
+                raise setup_service.SetupRefused(
+                    "the Studio is running a mock sandbox; start reels-sync studio --setup to change the real setup")
+            if not info["can_save"]:
+                self._send_json(403, {"api_version": library_api.API_VERSION, "error": "saving the setup is disabled",
+                                      "hint": "start reels-sync studio --setup, or set http.write_api: true"})
+                return
+            draft = setup_service.parse_draft(data.get("draft"))
+            expected = data.get("expected_config_sha256")
+            result = setup_service.apply_setup(paths, draft, overwrite=bool(data.get("overwrite", False)),
+                                               expected_config_sha256=expected if isinstance(expected, str) else None)
+            reload = result.pop("reload", None)
+            server = self.server
+            reloading = bool(reload and getattr(server, "reloadable", False))
+            result["reloading"] = reloading
+            result["restart_required"] = bool(reload) and not reloading
+            self._send_json(200, {**info, **studio_api.redact_tree(result)})
+            if reloading:
+                server.reload_request = reload  # type: ignore[attr-defined]
+                threading.Thread(target=server.shutdown, daemon=True).start()
+
         def _handle_v1_write(self, route: str) -> None:
             """Studio S4 write routes. Every one needs the token, http.write_api and no foreign Origin."""
             version = {"api_version": library_api.API_VERSION}
@@ -579,8 +703,15 @@ def make_http_server(
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
                 return
-            if urlsplit(self.path).path.startswith("/v1/"):
-                self._handle_v1_write(urlsplit(self.path).path)
+            post_route = urlsplit(self.path).path
+            if post_route.startswith("/v1/setup/"):
+                self._handle_setup_post(post_route)
+                return
+            if setup_mode:
+                self._setup_required()
+                return
+            if post_route.startswith("/v1/"):
+                self._handle_v1_write(post_route)
                 return
             if self.path not in {"/ingest", "/process", "/reprocess", "/digest"}:
                 self._send_json(404, {"error": "Not found"})
@@ -650,10 +781,14 @@ def make_http_server(
             days = int(data.get("days", 7))
             tag = data.get("tag") if isinstance(data.get("tag"), str) else None
             dry_run = bool(data.get("dry_run", False))
+            if not resolved_cfg.has_vault:
+                self._send_json(409, {"error": _NO_VAULT_ERROR})
+                return
             self._send_json(200, generate_digest(vault, days=days, tag=tag, dry_run=dry_run))
 
     studio_api.install_log_buffer()
     server = ReelsHTTPServer((host, port), _IngestHandler)
+    server.setup_mode = setup_mode
     server.auth_token = resolved_token
     server.task_runner = task_runner
     if auto_generated:

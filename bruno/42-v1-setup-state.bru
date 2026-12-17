@@ -1,0 +1,28 @@
+meta {
+  name: v1 Setup state
+  type: http
+  seq: 42
+}
+
+get {
+  url: {{baseUrl}}/v1/setup/state
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("reports setup status without secrets", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.api_version).to.equal(1);
+    expect(["fresh", "complete", "incomplete", "invalid"]).to.include(body.status);
+    expect(body).to.have.property("can_save");
+    body.credentials.forEach(function (c) {
+      expect(c).to.have.all.keys("key", "required", "reasons", "set");
+    });
+  });
+}

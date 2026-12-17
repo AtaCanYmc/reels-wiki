@@ -13,7 +13,7 @@ import yaml
 from dotenv import load_dotenv
 from rich.prompt import Confirm, Prompt
 
-from ..core.config import Config, load_config
+from ..core.config import Config, ConfigError, load_config
 from ..core.models import AtomicNoteSynthesis, RawReelArtifact
 from ..core.utils import atomic_write_text
 from ..ingestion.ig_export import import_ig_export
@@ -256,6 +256,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_studio.add_argument("--fixtures", type=Path, default=None, help="Folder of <shortcode>.json artifacts for --mock.")
     p_studio.add_argument("--no-seed", action="store_true", help="With --mock, do not enqueue the bundled fixture URLs.")
     p_studio.add_argument("--process", action="store_true", help="With --mock, process the queue once before serving.")
+    p_studio.add_argument("--setup", action="store_true",
+                          help="Open the setup wizard, even when a configuration exists (it starts by itself when none does).")
 
     # serve
     p_serve = subparsers.add_parser(
@@ -532,8 +534,63 @@ def run_demo(vault: Path | None = None) -> dict[str, Any]:
     }
 
 
-# Commands that only touch the capture queue and library, so they work with library_path alone (AR-1).
-_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram", "library", "process", "reprocess"})
+# Commands that work with library_path alone (AR-1). The servers start too; their vault-only routes and tools
+# (note search, digest) answer with an error instead.
+_VAULT_FREE_COMMANDS = frozenset({
+    "ingest", "import-ig", "stats", "doctor", "telegram", "library", "process", "reprocess", "serve", "studio", "mcp",
+})
+
+
+def _studio_banner(host: str, port: int, token: str, *, setup: bool, show_token: bool) -> None:
+    url = f"http://{host}:{port}/studio"
+    print(f"{'Setup wizard' if setup else 'Developer Studio'}: {url}", flush=True)
+    if show_token:
+        # The fragment never reaches the server or its logs; the page stores the token for this tab only.
+        print(f"Open with token: {url}#token={token}", flush=True)
+
+
+def _run_studio(args: argparse.Namespace) -> int:
+    """``reels-sync studio``: the full Studio when the configuration loads, else the setup wizard. A saved setup
+    restarts the server in place (same port and token) on the new configuration or the chosen sandbox."""
+    import secrets as _secrets
+
+    from . import sandbox
+    from .http_server import make_http_server
+    from .setup_service import default_setup_paths
+
+    paths = default_setup_paths(args.config)
+    env_token = os.getenv("REELS_WIKI_HTTP_TOKEN")
+    token = env_token or _secrets.token_urlsafe(32)
+    force_setup = bool(args.setup)
+    sandbox_root: Path | None = None
+    while True:
+        cfg: Config | None = None
+        if sandbox_root is not None:
+            cfg = sandbox.sandbox_config(sandbox_root)
+        elif not force_setup:
+            try:
+                cfg = load_config(path=args.config, vault_override=args.vault)
+            except ConfigError as exc:
+                print("No configuration yet." if not paths.config_path.is_file() else f"Configuration not usable: {exc}",
+                      flush=True)
+        server = make_http_server(cfg, host=args.host, port=args.port, token=token, setup_paths=paths)
+        server.reloadable = True
+        if cfg is None:
+            print(f"Setup wizard: settings will be saved to {paths.config_path}", flush=True)
+        _studio_banner(args.host, args.port, token, setup=cfg is None, show_token=not env_token)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nShutting down Studio.", flush=True)
+            return 0
+        finally:
+            server.server_close()
+        request = server.reload_request
+        if not request:
+            return 0
+        force_setup = False
+        sandbox_root = Path(request["sandbox"]) if request.get("sandbox") else None
+        print("Setup saved; restarting the Studio.", flush=True)
 
 
 def _run_mock_studio(args: argparse.Namespace) -> int:
@@ -581,6 +638,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "studio" and args.mock:
             return _run_mock_studio(args)
+        if args.command == "studio":
+            return _run_studio(args)
 
         cfg = load_config(path=args.config, vault_override=args.vault)
         if args.command not in _VAULT_FREE_COMMANDS:

@@ -9,6 +9,8 @@
 3. `./config.yaml` in the current working directory
 4. `~/.config/reels-wiki/config.yaml`
 
+The `.env` beside the `config.yaml` that was found is also loaded, after the environment and the working directory's `.env`, so it never overrides them. `reels-sync init` and the [Studio setup wizard](studio.md#setup-wizard) write keys there. Values that `init` writes for skipped keys (`your_groq_api_key` and the like) count as unset.
+
 Unknown keys in `config.yaml` are rejected at load time (`extra="forbid"`). `schema_version: 1` is optional and defaults to `1`; deprecated keys emit a `DeprecationWarning` before removal. See [Migration Policy](migration.md).
 
 ## Vault Path Override

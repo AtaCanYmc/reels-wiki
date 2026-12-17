@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from pathlib import Path
 from typing import Literal
@@ -238,6 +239,28 @@ def _candidate_paths(explicit: Path | None) -> list[Path]:
     return out
 
 
+def config_target_path(explicit: Path | str | None = None) -> Path:
+    """Where a setup tool should write ``config.yaml``: the file ``load_config`` would read if one exists, else the
+    explicit path, ``$REELS_WIKI_CONFIG`` or the per-user ``~/.config/reels-wiki/config.yaml``."""
+    candidates = _candidate_paths(Path(explicit) if explicit else None)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    if explicit:
+        return Path(explicit).expanduser()
+    if os.environ.get("REELS_WIKI_CONFIG"):
+        return Path(os.environ["REELS_WIKI_CONFIG"]).expanduser()
+    return Path.home() / ".config" / "reels-wiki" / "config.yaml"
+
+
+# ``reels-sync init`` writes these stand-ins for keys the user skipped; they are not credentials.
+_PLACEHOLDER_SECRET_RE = re.compile(r"your_[a-z0-9_]*(?:key|token)")
+
+
+def is_placeholder_secret(value: str | None) -> bool:
+    return bool(value) and bool(_PLACEHOLDER_SECRET_RE.fullmatch(str(value).strip().lower()))
+
+
 def _has_dotted_key(data: dict, dotted: str) -> bool:
     cur: object = data
     for part in dotted.split("."):
@@ -257,6 +280,27 @@ def _warn_deprecated_keys(data: dict) -> None:
             )
 
 
+def validate_config_mapping(data: dict) -> Config:
+    """Validate a config mapping as ``load_config`` does once YAML and environment are merged. Without
+    ``vault_path`` the library path stands in for it and ``Config.has_vault`` is ``False`` (AR-1)."""
+    data = dict(data)
+    vault, library = data.get("vault_path"), data.get("library_path")
+    if not vault:
+        if not library:
+            raise ConfigError(
+                "No vault or library configured: set vault_path or library_path in config.yaml, "
+                "REELS_WIKI_VAULT or REELS_WIKI_LIBRARY, or pass --vault"
+            )
+        data["vault_path"] = str(library)  # placeholder only; vault commands refuse to run
+    try:
+        _warn_deprecated_keys(data)
+        cfg = Config.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError(f"Invalid configuration:\n{exc}") from exc
+    cfg._vault_configured = bool(vault)
+    return cfg
+
+
 def load_config(
     path: Path | str | None = None,
     *,
@@ -273,6 +317,10 @@ def load_config(
     data: dict = {}
     for cand in _candidate_paths(explicit):
         if cand.is_file():
+            # The .env beside the config file (where reels-sync init and the Studio setup wizard write it) fills
+            # in what the working directory's .env and the environment left unset.
+            if (cand.parent / ".env").is_file():
+                load_dotenv(cand.parent / ".env", override=False)
             try:
                 data = yaml.safe_load(cand.read_text(encoding="utf-8")) or {}
             except yaml.YAMLError as exc:
@@ -285,22 +333,17 @@ def load_config(
     library = os.environ.get("REELS_WIKI_LIBRARY") or data.get("library_path")
     if library:
         data["library_path"] = str(library)
-    vault_configured = bool(vault)
-    if not vault:
-        if not library:
-            raise ConfigError(
-                "No vault or library configured: set vault_path or library_path in config.yaml, "
-                "REELS_WIKI_VAULT or REELS_WIKI_LIBRARY, or pass --vault"
-            )
-        vault = library  # placeholder only; Config.has_vault stays False and vault commands refuse to run
-    data["vault_path"] = str(vault)
+    if vault:
+        data["vault_path"] = str(vault)
+    else:
+        data.pop("vault_path", None)
 
     for key, env in (
         ("groq_api_key", "GROQ_API_KEY"),
         ("gemini_api_key", "GEMINI_API_KEY"),
         ("telegram_bot_token", "TELEGRAM_BOT_TOKEN"),
     ):
-        if os.environ.get(env):
+        if os.environ.get(env) and not is_placeholder_secret(os.environ[env]):
             data[key] = os.environ[env]
     chat = os.environ.get("TELEGRAM_ALLOWED_CHAT_ID", "").strip()
     if chat:
@@ -309,14 +352,8 @@ def load_config(
         except ValueError as exc:
             raise ConfigError("TELEGRAM_ALLOWED_CHAT_ID must be an integer") from exc
 
-    try:
-        _warn_deprecated_keys(data)
-        cfg = Config.model_validate(data)
-    except ValidationError as exc:
-        raise ConfigError(f"Invalid configuration:\n{exc}") from exc
-
-    cfg._vault_configured = vault_configured
-    if require_vault and vault_configured and not cfg.vault_path.is_dir():
+    cfg = validate_config_mapping(data)
+    if require_vault and cfg.has_vault and not cfg.vault_path.is_dir():
         raise ConfigError(f"Vault directory does not exist: {cfg.vault_path}")
     if require_vault and cfg.library_path is not None and not cfg.library_path.is_dir():
         raise ConfigError(f"Library directory does not exist: {cfg.library_path}")

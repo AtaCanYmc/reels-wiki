@@ -123,6 +123,8 @@ Run the interactive setup wizard to generate `config.yaml` and `.env`, then run 
 reels-sync init
 ```
 
+Or run `reels-sync studio` and follow the setup wizard in your browser: it checks your system, sets up storage, providers and integrations, and verifies the result with an offline sample run. See [Developer Studio](docs/studio.md#setup-wizard).
+
 Or copy the example configuration manually and set `vault_path` to the Markdown folder that should receive notes (an existing Obsidian vault works as-is):
 
 ```bash

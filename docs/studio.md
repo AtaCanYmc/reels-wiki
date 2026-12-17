@@ -9,10 +9,41 @@ The Studio is built in small steps. This page lists what is available now.
 ## Start it
 
 ```bash
-reels-sync serve            # or: make serve
+reels-sync studio           # or: reels-sync serve, make serve
 ```
 
-Open `http://127.0.0.1:8765/studio` and paste the API token that `serve` prints (or the value of `REELS_WIKI_HTTP_TOKEN`). The token is kept in the browser tab's `sessionStorage` only and is sent as a bearer header.
+`reels-sync studio` prints the Studio URL with the API token in its `#token=` fragment, so the link opens signed in; the fragment never reaches the server or its logs. With `serve`, open `http://127.0.0.1:8765/studio` and paste the token it prints (or the value of `REELS_WIKI_HTTP_TOKEN`). The token is kept in the browser tab's `sessionStorage` only and is sent as a bearer header.
+
+## Setup wizard
+
+On a new computer, `reels-sync studio` finds no usable configuration and starts the setup wizard instead of the Studio. `reels-sync studio --setup` opens it when a configuration exists, and **Settings: Setup wizard** in the Studio reopens it at any time.
+
+```bash
+reels-sync studio           # no config yet: the wizard starts
+reels-sync studio --setup   # change an existing setup
+```
+
+The wizard has six steps, with Back and Continue, inline errors on the field they concern, and a progress bar:
+
+1. **Welcome.** Quick setup (a library in `~/reels-wiki-library` and one provider), Advanced setup (every option below), or Sandbox / demo. It shows what it found on disk: a new install, a working one, an incomplete one (with what is missing) or a configuration that does not load.
+2. **System check.** Python 3.10+, the required packages, SQLite with FTS5 and a writable config folder are required. FFmpeg and the optional packages (`groq`, `google-genai`, `faster-whisper`, `mcp`) only enable steps; each failing item says how to fix it.
+3. **Storage.** Knowledge Library only (recommended; no Obsidian needed), an existing Obsidian vault, any Markdown folder, or a custom location. It shows where captures, the SQLite databases, artifacts and notes will live. Folders must be absolute (or start with `~/`); `..` segments, files, the filesystem root, the home folder itself and system folders are refused. An Obsidian vault must already exist.
+4. **AI providers.** Groq, Gemini or Ollama for notes and knowledge items, an optional fallback, Groq or local Whisper for audio, and Gemini frame reading. Each key is marked required (the primary provider's) or optional (fallback, Whisper, vision) for the choices made, and whether one is already stored. **Test connection** lists the provider's models with the typed or stored key.
+5. **Integrations**, all optional: Studio write controls (`http.write_api`, off by default), Obsidian backlinks, MCP (with the client config snippet and `mcp.write_tools`), the Telegram bot token and chat id, and how to connect the browser extension.
+6. **Review.** The settings, the keys still missing, and the exact `config.yaml` that will be saved. **Save and verify** writes it, restarts the Studio on it, then runs the doctor and an offline sample pipeline (a fixture reel through the mock provider in a temporary sandbox, so your library is not touched) and shows a completion report.
+
+**What it writes.** `config.yaml` goes to the file `load_config` would read, else `~/.config/reels-wiki/config.yaml` (or `--config`); the page never chooses the path. Keys go to the `.env` beside it, merged key by key (other lines stay), with mode 600; that `.env` is loaded with the config. Nothing else in your folders changes except the library folder and its database, which are created if missing.
+
+**Safety.**
+
+- An existing `config.yaml` is replaced only after you confirm, and only if it has not changed since the wizard read it; the old file and any replaced `.env` are kept as `<name>.bak-<UTC time>`. Saving the same settings again writes nothing.
+- Existing data is never deleted. An incomplete setup is repaired by saving again.
+- Keys are never sent back to the page or logged: responses say only whether each key is set, and the draft the browser keeps to resume setup (in `localStorage`) holds no keys.
+- Wizard routes need the API token and refuse any Origin but this server's own loopback page. Saving also needs setup mode or `http.write_api: true`, and is refused while the Studio runs a mock sandbox. One save runs at a time (a second gets 409).
+- Sandbox / demo prepares a marked sandbox folder and restarts the Studio on it in mock mode; it never writes your config and makes no network calls (connection tests are refused).
+- "Save progress and exit" keeps the draft in this browser; the wizard resumes at the same step.
+
+`reels-sync init` still works as before in the terminal.
 
 ## Mock mode and sandbox
 
@@ -98,6 +129,12 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | Route | Returns |
 | :--- | :--- |
 | `GET /studio` | The Studio page (no token needed; it holds no data) |
+| `GET /v1/setup/state` | Setup status from disk (`fresh`, `complete`, `incomplete` with `missing`, or `invalid` with the redacted error), config and `.env` paths, the config hash, a prefill draft (no secrets), which keys are set, and whether this server can save (`setup_mode`, `can_save`) |
+| `GET /v1/setup/diagnostics` | Required and optional system checks with fixes |
+| `POST /v1/setup/validate {draft}` | Field errors, warnings, key requirements, the `config.yaml` preview and checks for the draft; writes nothing |
+| `POST /v1/setup/providers/test {provider, api_key?, ollama_base_url?}` | Lists the provider's models with the given or stored key; returns only `ok`, a model count and a detail. 409 in a mock sandbox |
+| `POST /v1/setup/apply {draft, overwrite, expected_config_sha256}` | Write. Saves the setup; 409 `exists` or `changed` for an existing config, 409 while another save runs, 403 unless in setup mode or `http.write_api`. A `studio` server restarts on the result |
+| `POST /v1/setup/verify` | Doctor on the saved config plus the offline sample run |
 | `GET /v1/system/health?deep=0\|1` | Doctor checks, queue and library database health, configuration hints; `deep=1` adds the reconcile report |
 | `GET /v1/system/config` | Effective configuration; each secret appears only as `{"set": true\|false}` |
 | `GET /v1/system/providers` | Synthesis, transcription and vision providers with role, model, key presence and readiness, and whether paid calls are possible |

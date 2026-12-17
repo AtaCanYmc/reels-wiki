@@ -33,12 +33,12 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | `telegram` | Start long-polling Telegram share capture bot | None |
 | `mcp` | Start MCP server over stdio | None |
 | `serve` | Start the local HTTP server: the unversioned v0 routes (`/health`, `/stats`, `/queue`, `/search`, `/ingest` with optional `process: true`, `/process`, `/reprocess`, `/digest`), the [`/v1` API](#http-read-api-v1) and the [Developer Studio](studio.md) at `/studio` | `--host`, `--port` |
-| `studio` | Start the HTTP server and print the Developer Studio URL; `--mock` runs offline with fixtures and the mock provider | `--host`, `--port`, `--mock`, `--sandbox`, `--fixtures`, `--no-seed`, `--process` |
+| `studio` | Start the HTTP server and print the Developer Studio URL; with no usable config, or with `--setup`, start the [setup wizard](studio.md#setup-wizard) instead; `--mock` runs offline with fixtures and the mock provider | `--host`, `--port`, `--setup`, `--mock`, `--sandbox`, `--fixtures`, `--no-seed`, `--process` |
 | `digest` | Generate summary note grouping recent vault notes by tag | `--days N`, `--tag TAG`, `--dry-run` |
 | `search <query>` | Search vault notes via hybrid keyword + local embeddings (`sources/.embeddings.sqlite`) | `--limit N`, `--backend`, `--reindex` |
 | `review` | Interactively promote, retag, or archive `status: inbox` vault notes | `--limit N` |
 
-Without `vault_path` (only `library_path` set), `ingest`, `import-ig`, `stats`, `doctor`, `telegram`, `library`, `process`, `reprocess`, `studio --mock` and the `reels-wiki-mcp` entry point work; `process` and `reprocess` then write knowledge items to the library and no Markdown. `serve`, `studio` without `--mock` and `reels-sync mcp` still refuse to start without a vault, and `search`, `digest` and `review` need one because they read notes. See [Configuration](configuration.md#library-path-library_path).
+Without `vault_path` (only `library_path` set), `ingest`, `import-ig`, `stats`, `doctor`, `telegram`, `library`, `process`, `reprocess`, `serve`, `studio`, `reels-sync mcp` and the `reels-wiki-mcp` entry point work; `process` and `reprocess` then write knowledge items to the library and no Markdown. `search`, `digest` and `review` need a vault because they read notes, and so do the matching routes and tools: `/search` and `/digest` answer 409 and `search_vault_notes` returns an error. See [Configuration](configuration.md#library-path-library_path).
 
 ### Output Modes
 
@@ -134,6 +134,7 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/library/sources/<source_id>` | One source with evidence and items |
 | `GET /v1/library/items/<item_id>` | One item with citations |
 | `GET /v1/system/health`, `/config`, `/providers`, `/storage`, `/logs` | Read-only diagnostics for the [Developer Studio](studio.md) |
+| `GET /v1/setup/state`, `/v1/setup/diagnostics`; `POST /v1/setup/validate`, `/providers/test`, `/apply`, `/verify` | The Studio [setup wizard](studio.md#setup-wizard) |
 | `GET /v1/queue/jobs`, `/v1/queue/jobs/<shortcode>`, `.../events` | Queue jobs with lease state and event history (Studio Queue Inspector) |
 | `GET /v1/tasks`, `/v1/tasks/<task_id>` | Background tasks started from the Studio |
 | `GET /v1/library/search/explain`, `/v1/library/eval` | Query explain and the retrieval gate on the bundled corpus (Studio Search Workbench); `/v1/library/search` also takes `include_rejected=1` |
