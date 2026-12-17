@@ -114,7 +114,7 @@ synthesis:
   provider: groq
 ```
 
-### Capture without a vault
+### Without a vault
 
 ```yaml
 schema_version: 1
@@ -124,7 +124,7 @@ library:
   enabled: true                      # experimental: also record sources and evidence in sources/library.sqlite
 ```
 
-`ingest`, `import-ig`, `stats`, `doctor`, `library` and the Telegram bot work with this file. Add `vault_path` before running `process` or other note commands.
+Capture, `stats`, `doctor`, `library`, the Telegram bot, `process` and `reprocess` all work with this file. Without a vault, `process` writes knowledge items to the library and no Markdown, and the library is recorded whether or not `library.enabled` is set. Add `vault_path` for the note commands (`search`, `digest`, `review`) or to also write notes.
 
 ### Minimal `.env`
 
