@@ -1,0 +1,25 @@
+meta {
+  name: v1 Library retrieval gate
+  type: http
+  seq: 39
+}
+
+get {
+  url: {{baseUrl}}/v1/library/eval
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("runs the frozen gate on a temporary index and passes against the baseline", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.api_version).to.equal(1);
+    expect(body.passed).to.equal(true);
+    expect(body.report.methods).to.have.property("lexical");
+  });
+}

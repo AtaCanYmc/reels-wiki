@@ -29,12 +29,12 @@ python3 benchmarks/run_benchmark.py --json --output benchmarks/reports/latest.js
 
 ## Retrieval gate (LB-4)
 
-`benchmarks/eval_retrieval.py` scores library search on a frozen corpus with graded relevance (0 to 3) and fails on regression against `benchmarks/retrieval/baseline_v1.json`. It runs offline in the test suite (`tests/test_retrieval_gate.py`).
+`benchmarks/eval_retrieval.py` scores library search on a frozen corpus (`src/reels_wiki/library/retrieval_eval/`, shipped in the package so the Developer Studio can run the same gate; the metrics live in `reels_wiki.library.evaluation`) with graded relevance (0 to 3) and fails on regression against `src/reels_wiki/library/retrieval_eval/baseline_v1.json`. It runs offline in the test suite (`tests/test_retrieval_gate.py`).
 
 ```bash
 python3 benchmarks/eval_retrieval.py                                    # summary
-python3 benchmarks/eval_retrieval.py --check benchmarks/retrieval/baseline_v1.json
-python3 benchmarks/eval_retrieval.py --write-baseline benchmarks/retrieval/baseline_v1.json  # after an intended change
+python3 benchmarks/eval_retrieval.py --check src/reels_wiki/library/retrieval_eval/baseline_v1.json
+python3 benchmarks/eval_retrieval.py --write-baseline src/reels_wiki/library/retrieval_eval/baseline_v1.json  # after an intended change
 ```
 
 | Method | What it is |

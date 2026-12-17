@@ -56,7 +56,7 @@ const show = (v) => v === null || v === undefined ? '' : typeof v === 'object' ?
 
 function card(title, ok, rows) {
   return el('div', { class: 'card' },
-    el('h4', {}, title, pill(ok)),
+    el('h4', {}, title, ok === 'info' ? null : pill(ok)),
     el('dl', {}, Object.entries(rows).filter(([, v]) => show(v) !== '')
       .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, show(v))])));
 }
@@ -493,6 +493,66 @@ function submitEdit(ev) {
   reviewAction('edit', edits);
 }
 
+// ------------------------------------------------------------------ Search Workbench (S6)
+async function runSearch(ev) {
+  if (ev) ev.preventDefault();
+  const q = $('s-q').value.trim();
+  if (!q) return;
+  try {
+    const qs = new URLSearchParams({ q, limit: '20' });
+    if ($('s-rejected').checked) qs.set('include_rejected', '1');
+    const [res, ex] = await Promise.all([api('/v1/library/search?' + qs), api('/v1/library/search/explain?' + new URLSearchParams({ q }))]);
+    $('s-meta').textContent = res.count + ' hits · mode ' + res.mode + ' · ' + res.elapsed_ms + ' ms';
+    $('s-results').replaceChildren(res.hits.length ? table(['#', 'Kind', 'Title', 'Why it matched', 'Lexical score', 'Vector', 'Review'],
+      res.hits.map((h, i) => {
+        const why = h.evidence.length ? h.evidence.slice(0, 2).map((e) => e.modality + (e.start_ms === null ? '' : ' ' + ms(e.start_ms)) + ': ' + clip(e.excerpt, 80)).join(' | ')
+          : clip(h.text, 120);
+        return [i + 1, h.kind, h.title, why, Number(h.score.toFixed(3)), el('span', { class: 'muted' }, 'unavailable'), h.review_status || ''];
+      })) : el('p', { class: 'muted' }, 'No hits.'));
+    $('s-explain').replaceChildren(
+      card('Query', 'info', { normalized: ex.normalized, tokens: ex.tokens.join(' · '), 'AND match': ex.match_and, 'OR fallback': ex.match_or || 'none (one token)' }),
+      card('Per token', 'info', Object.fromEntries(ex.per_token.map((t) => [t.token, t.items + ' items, ' + t.evidence + ' evidence']))),
+      card('Policy', 'info', { weights: Object.entries(ex.item_weights).map(([k, v]) => k + ' ' + v).join(', '), tokenizer: ex.tokenizer,
+        'normalization v': ex.normalization_version, 'fts policy v': ex.fts_policy_version, 'AND matches': ex.and_matches.items + ' items, ' + ex.and_matches.evidence + ' evidence',
+        vector: ex.vector.reason }));
+    setStatus('');
+  } catch (err) { setStatus(err.message, true); }
+}
+
+async function runProbe(ev) {
+  ev.preventDefault();
+  try {
+    const [a, b] = await Promise.all([$('s-probe-a').value, $('s-probe-b').value]
+      .map((q) => api('/v1/library/search/explain?' + new URLSearchParams({ q }))));
+    const same = JSON.stringify(a.tokens) === JSON.stringify(b.tokens);
+    $('s-probe-out').replaceChildren(pill(same), ' ', a.normalized + '  vs  ' + b.normalized + (same ? ' (same tokens)' : ' (different tokens)'));
+  } catch (err) { setStatus(err.message, true); }
+}
+
+async function runGate() {
+  $('s-gate').disabled = true;
+  setStatus('Running the retrieval gate...');
+  try {
+    const g = await api('/v1/library/eval');
+    const lex = g.report.methods.lexical;
+    const base = (g.baseline.methods.lexical || {});
+    const scopes = [['overall', lex.overall, base.overall], ...Object.keys(lex.by_lang).map((k) => ['lang ' + k, lex.by_lang[k], (base.by_lang || {})[k]])];
+    const keys = ['ndcg@10', 'recall@20', 'mrr@10', 'unanswerable_empty'];
+    const fmt = (cur, ref) => ref === undefined ? cur.toFixed(4) : cur.toFixed(4) + ' (' + (cur - ref >= 0 ? '+' : '') + (cur - ref).toFixed(4) + ')';
+    $('s-gate-out').replaceChildren(
+      el('p', {}, pill(g.passed), ' ', g.passed ? 'No regression against ' + g.baseline.file : g.regressions.length + ' regression(s)',
+        el('span', { class: 'muted' }, ' · corpus ' + g.report.corpus_fingerprint.slice(0, 12) + ' · ' + g.report.documents + ' documents, '
+          + g.report.queries + ' queries · p50 ' + lex.latency_ms.p50 + ' ms, p95 ' + lex.latency_ms.p95 + ' ms · vector: unavailable')),
+      table(['Scope', 'Queries', ...keys.map((k) => k + ' (Δ baseline)')],
+        scopes.map(([name, cur, ref]) => [name, cur.queries, ...keys.map((k) => fmt(cur[k], ref ? ref[k] : undefined))])),
+      ...g.regressions.map((r) => el('div', { class: 'hint' }, r)));
+    setStatus('Gate finished.');
+  } catch (err) { setStatus(err.message, true); }
+  $('s-gate').disabled = false;
+}
+
+async function loadSearchPanel() { if ($('s-q').value.trim()) await runSearch(); }
+
 // ------------------------------------------------------------------ Evidence Inspector (S2)
 const MODALITIES = ['metadata', 'caption', 'subtitle', 'transcript', 'ocr', 'visual'];
 const evState = { source: null, segment: null, evidence: [] };
@@ -626,7 +686,7 @@ async function loadQueuePanel() {
   try { applyWriteApi((await api('/v1/tasks')).write_api); } catch { /* loadQueue reports auth errors */ }
   return loadQueue();
 }
-const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview };
+const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
 let currentPanel = 'diagnostics';
 function showPanel(name) {
   currentPanel = name;
@@ -674,6 +734,9 @@ function init() {
   $('r-reject').addEventListener('click', () => reviewAction('reject'));
   $('r-restore').addEventListener('click', () => reviewAction('restore'));
   $('r-edit').addEventListener('submit', submitEdit);
+  $('s-form').addEventListener('submit', runSearch);
+  $('s-probe').addEventListener('submit', runProbe);
+  $('s-gate').addEventListener('click', runGate);
   applyWriteApi(false);
   if (sessionStorage.getItem(TOKEN_KEY)) loadDiagnostics(); else setStatus('Paste the API token that reels-sync serve printed.');
 }

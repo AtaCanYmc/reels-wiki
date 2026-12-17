@@ -16,7 +16,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from ..core.text import search_tokens
+from ..core.text import SEARCH_NORMALIZATION_VERSION, normalize_search, search_tokens
 from .store import TITLE_ROW, LibraryStore
 
 CANDIDATES = 50
@@ -147,7 +147,7 @@ def search(store: LibraryStore, query: str, *, limit: int = 10, include_rejected
         hits = _run(conn, fts_query(tokens, "AND"), limit, include_rejected)
         if len(hits) < limit and len(tokens) > 1:
             # Fill the remaining places with partial matches, always ranked below every full match.
-            # On the retrieval seed corpus (benchmarks/retrieval) this raised lexical nDCG@10 from 0.927 to 0.941.
+            # On the retrieval seed corpus (src/reels_wiki/library/retrieval_eval) this raised lexical nDCG@10 from 0.927 to 0.941.
             seen = {(h.kind, h.id) for h in hits}
             floor = min((h.score for h in hits), default=0.0)
             extra = [h for h in _run(conn, fts_query(tokens, "OR"), limit, include_rejected) if (h.kind, h.id) not in seen]
@@ -160,4 +160,35 @@ def search(store: LibraryStore, query: str, *, limit: int = 10, include_rejected
     return SearchResult(query, tokens, mode, hits, round((time.perf_counter() - started) * 1000, 2))
 
 
-__all__ = ["SearchHit", "SearchResult", "fts_query", "search"]
+ITEM_FIELDS = ("title", "statement", "entities", "tags", "details")
+TOKENIZER = "unicode61 remove_diacritics 2"
+
+
+def explain(store: LibraryStore, query: str) -> dict[str, Any]:
+    """How ``search()`` reads a query: normalization, tokens, FTS match strings, bm25 weights and per-token match counts."""
+    tokens = search_tokens(query)
+    out: dict[str, Any] = {
+        "query": query, "normalized": normalize_search(query), "tokens": tokens,
+        "match_and": fts_query(tokens, "AND") if tokens else "", "match_or": fts_query(tokens, "OR") if len(tokens) > 1 else "",
+        "normalization_version": SEARCH_NORMALIZATION_VERSION, "tokenizer": TOKENIZER,
+        "item_weights": dict(zip(ITEM_FIELDS, _DEFAULT_WEIGHTS)), "fts_policy_version": None, "per_token": [],
+        "and_matches": {"items": 0, "evidence": 0}, "candidates_per_index": CANDIDATES,
+        "vector": {"available": False, "reason": "vector search is on hold (LB-5, D5, D6); only lexical FTS5 runs"},
+    }
+    if not tokens or not store.exists():
+        return out
+    with closing(store._connect()) as conn:
+        out["item_weights"] = dict(zip(ITEM_FIELDS, _weights(conn)))
+        row = conn.execute("SELECT value FROM meta WHERE key='fts_policy_version'").fetchone()
+        out["fts_policy_version"] = row[0] if row else None
+
+        def count(table: str, match: str) -> int:
+            return int(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {table} MATCH ?", (match,)).fetchone()[0])
+
+        out["per_token"] = [{"token": t, "items": count("items_fts", fts_query([t], "AND")),
+                             "evidence": count("evidence_fts", fts_query([t], "AND"))} for t in tokens]
+        out["and_matches"] = {"items": count("items_fts", out["match_and"]), "evidence": count("evidence_fts", out["match_and"])}
+    return out
+
+
+__all__ = ["ITEM_FIELDS", "SearchHit", "SearchResult", "explain", "fts_query", "search"]

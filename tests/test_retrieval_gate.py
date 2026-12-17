@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-BASELINE = ROOT / "benchmarks" / "retrieval" / "baseline_v1.json"
+BASELINE = ROOT / "src" / "reels_wiki" / "library" / "retrieval_eval" / "baseline_v1.json"
 _spec = importlib.util.spec_from_file_location("eval_retrieval", ROOT / "benchmarks" / "eval_retrieval.py")
 assert _spec and _spec.loader
 ev = importlib.util.module_from_spec(_spec)

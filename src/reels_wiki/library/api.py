@@ -12,7 +12,7 @@ from typing import Any
 
 from ..core.utils import lease_token_fingerprint, redact_secrets
 from .items import _deep_link, items_for, rejections_for_run, reviews_for
-from .search import search
+from .search import explain, search
 from .store import LibraryStore
 
 API_VERSION = 1
@@ -30,6 +30,10 @@ def _wrap(**payload: Any) -> dict[str, Any]:
 def search_library(store: LibraryStore, query: str, *, limit: int | None = 10, include_rejected: bool = False) -> dict[str, Any]:
     found = search(store, query, limit=_clamp(limit, 10), include_rejected=include_rejected)
     return _wrap(**found.to_dict(), count=len(found.hits))
+
+
+def explain_search(store: LibraryStore, query: str) -> dict[str, Any]:
+    return _wrap(**explain(store, query))
 
 
 def list_sources(store: LibraryStore, *, limit: int | None = 20, offset: int = 0) -> dict[str, Any]:
@@ -255,6 +259,6 @@ def get_evidence(store: LibraryStore, evidence_id: str) -> dict[str, Any] | None
 
 
 __all__ = [
-    "API_VERSION", "LIFECYCLES", "REVIEW_STATUSES", "get_evidence", "get_item", "get_run", "get_source", "item_reviews", "list_items",
-    "list_runs", "list_sources", "search_library",
+    "API_VERSION", "LIFECYCLES", "REVIEW_STATUSES", "explain_search", "get_evidence", "get_item", "get_run", "get_source",
+    "item_reviews", "list_items", "list_runs", "list_sources", "search_library",
 ]
