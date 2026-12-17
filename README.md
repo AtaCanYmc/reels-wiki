@@ -360,14 +360,8 @@ reels-wiki/
 ├── bruno/
 │   ├── environments/
 │   │   └── local.bru
-│   ├── 01-health.bru
-│   ├── 02-stats.bru
-│   ├── 03-ingest-instagram.bru
-│   ├── 04-ingest-youtube-short.bru
-│   ├── 05-ingest-tiktok.bru
-│   ├── 06-ingest-invalid.bru
-│   ├── 07-reprocess.bru
-│   ├── 08-digest.bru
+│   ├── 01-health.bru ... 11-search.bru     # v0 capture routes
+│   ├── 12-v1-stats.bru ... 20-v1-unknown-route.bru  # read-only /v1 library API
 │   └── bruno.json
 ├── docs/
 │   ├── README.md
@@ -447,7 +441,7 @@ reels-wiki/
 └── SKILL.md
 ```
 
-Tests run offline via `make test` (`pytest`) without making network or LLM API calls. You can also verify the live HTTP ingest server endpoints using the Bruno collection (`cd bruno && bru run -r --env local`).
+Tests run offline via `make test` (`pytest`) without making network or LLM API calls. You can also verify the live HTTP ingest server endpoints using the Bruno collection (`make api-test TOKEN=<token>` against `make serve`, see [docs/shortcuts-and-extension.md](docs/shortcuts-and-extension.md#http-endpoint-tests-bruno)). `make retrieval-gate` and `make benchmark` run the offline retrieval and extraction benchmarks.
 
 ## Documentation and Governance
 

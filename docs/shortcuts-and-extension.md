@@ -46,13 +46,16 @@ reels-sync serve --host 0.0.0.0 --port 8765
 
 ### HTTP Endpoint Tests (`bruno/`)
 
-Run the included Bruno API collection against a running `reels-sync serve` instance:
+Run the included Bruno API collection against a running `reels-sync serve` instance. It covers the v0 capture routes above (requests 01 to 11) and the read-only [HTTP read API v1](cli-and-mcp.md#http-read-api-v1) over the library (requests 12 to 20):
 
 ```bash
-cd bruno && bru run -r --env local
+REELS_WIKI_HTTP_TOKEN=<token> make serve      # terminal 1
+make api-test TOKEN=<token>                    # terminal 2, needs: npm install -g @usebruno/cli
 ```
 
-(Pass `--env-var token=<your_REELS_WIKI_HTTP_TOKEN>` when binding non-loopback or testing with token auth.)
+`make api-test` runs `cd bruno && bru run -r --env local --env-var baseUrl=http://$(HOST):$(PORT) --env-var token=<token>`. Without a fixed token, use the session token `reels-sync serve` prints at startup. Requests 16 and 17 read the first source and item that request 15 finds; on an empty library they accept a 404. Run `make library-import` first to fill the library from stored artifacts.
+
+Note: requests 03 to 05 enqueue real URLs and 07 reprocesses a shortcode, so point the collection at a test vault or library, not your main one.
 
 ---
 

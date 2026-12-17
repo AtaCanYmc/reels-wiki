@@ -1,0 +1,15 @@
+meta {
+  name: v1 Rejects Missing Token
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/v1/library/search?q=obsidian
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}

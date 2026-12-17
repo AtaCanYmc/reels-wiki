@@ -1,0 +1,21 @@
+meta {
+  name: v1 Unknown Library Item
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/v1/library/items/ki_does_not_exist
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 404
+  res.body.api_version: eq 1
+  res.body.error: eq unknown item
+}

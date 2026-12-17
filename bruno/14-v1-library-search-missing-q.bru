@@ -1,0 +1,19 @@
+meta {
+  name: v1 Library Search Missing Query
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/v1/library/search
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 400
+}

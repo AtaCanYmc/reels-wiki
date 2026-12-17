@@ -16,24 +16,32 @@ URL ?=
 SHORTCODE ?=
 EXPORT_DIR ?=
 K ?=
+Q ?=
+DAYS ?= 7
 HOST ?= 127.0.0.1
 PORT ?= 8765
+TOKEN ?=
+BRU ?= bru
+BASELINE ?= benchmarks/retrieval/baseline_v1.json
 
 GLOBAL_FLAGS := $(if $(CONFIG),--config "$(CONFIG)",) $(if $(VAULT),--vault "$(VAULT)",)
 
 .PHONY: help venv install install-dev install-local install-all update-yt-dlp init-config init doctor \
         test test-fast test-match test-cov lint typecheck check-docs check-release check-site verify \
-        stats stats-json ingest import-ig process-dry process retry-failed reprocess reprocess-all telegram mcp serve \
+        demo stats stats-json ingest import-ig process-dry process retry-failed reprocess reprocess-all \
+        search digest-dry digest telegram mcp serve \
+        library-import library-import-dry library-doctor library-repair library-search library-search-json \
+        benchmark benchmark-json retrieval-eval retrieval-gate retrieval-baseline api-test \
         docker-build docker-process docker-telegram build build-extension build-obsidian-plugin build-safari-extension clean-cache clean clean-all
 
 help: ## Show available targets grouped by category
 	@echo "reels-wiki Makefile targets"
 	@echo ""
-	@echo "Variables: CONFIG= VAULT= LIMIT=$(LIMIT) URL= SHORTCODE= EXPORT_DIR= K= HOST=$(HOST) PORT=$(PORT)"
+	@echo "Variables: CONFIG= VAULT= LIMIT=$(LIMIT) URL= SHORTCODE= EXPORT_DIR= K= Q= DAYS=$(DAYS) HOST=$(HOST) PORT=$(PORT) TOKEN= BRU=$(BRU)"
 	@echo ""
 	@awk 'BEGIN {FS = ":.*## "} \
 		/^# --- / { printf "\n\033[1m%s\033[0m\n", substr($$0, 7); next } \
-		/^[a-zA-Z0-9_.-]+:.*## / { printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_.-]+:.*## / { printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # --- Setup & Environment
 $(VENV_PYTHON):
@@ -121,6 +129,9 @@ verify: check-docs check-release check-site lint typecheck test-cov ## Run all d
 init: ## Run interactive setup wizard (config.yaml + .env + doctor)
 	$(REELS_SYNC) $(GLOBAL_FLAGS) init
 
+demo: ## Run the zero-credential offline demo against a bundled sample Reel
+	$(REELS_SYNC) $(GLOBAL_FLAGS) demo
+
 stats: ## Show queue statistics
 	$(REELS_SYNC) $(GLOBAL_FLAGS) stats
 
@@ -151,14 +162,66 @@ reprocess: ## Re-synthesize note from stored artifact (make reprocess SHORTCODE=
 reprocess-all: ## Re-synthesize all stored artifacts
 	$(REELS_SYNC) $(GLOBAL_FLAGS) reprocess --all
 
+search: ## Search vault notes by keyword (make search Q=<query>, LIMIT=$(LIMIT))
+	@test -n "$(Q)" || (echo "Usage: make search Q=<query>" && exit 1)
+	$(REELS_SYNC) $(GLOBAL_FLAGS) search "$(Q)" --limit $(LIMIT)
+
+digest-dry: ## Preview notes a digest would cover without writing (DAYS=$(DAYS))
+	$(REELS_SYNC) $(GLOBAL_FLAGS) digest --days $(DAYS) --dry-run
+
+digest: ## Write a digest note for recent vault notes (DAYS=$(DAYS))
+	$(REELS_SYNC) $(GLOBAL_FLAGS) digest --days $(DAYS)
+
 telegram: ## Start the Telegram capture bot
 	$(REELS_SYNC) $(GLOBAL_FLAGS) telegram
 
-mcp: ## Start the MCP server on stdio
+mcp: ## Start the MCP server on stdio (read-only unless config sets mcp.write_tools: true)
 	$(REELS_SYNC) $(GLOBAL_FLAGS) mcp
 
-serve: ## Start local HTTP ingest server (HOST=$(HOST) PORT=$(PORT))
+serve: ## Start local HTTP server: v0 ingest routes and read-only /v1 library API (HOST=$(HOST) PORT=$(PORT))
 	$(REELS_SYNC) $(GLOBAL_FLAGS) serve --host $(HOST) --port $(PORT)
+
+# --- Library
+library-import: ## Backfill the library from stored artifacts and the queue (idempotent)
+	$(REELS_SYNC) $(GLOBAL_FLAGS) library import
+
+library-import-dry: ## Report what library import would write, without writing
+	$(REELS_SYNC) $(GLOBAL_FLAGS) library import --dry-run
+
+library-doctor: ## Find where the queue, artifact files and library disagree
+	$(REELS_SYNC) $(GLOBAL_FLAGS) library doctor
+
+library-repair: ## Re-import artifacts missing from the library (library doctor --repair)
+	$(REELS_SYNC) $(GLOBAL_FLAGS) library doctor --repair
+
+library-search: ## Full-text search of library items and evidence (make library-search Q=<query>, LIMIT=$(LIMIT))
+	@test -n "$(Q)" || (echo "Usage: make library-search Q=<query>" && exit 1)
+	$(REELS_SYNC) $(GLOBAL_FLAGS) library search "$(Q)" --limit $(LIMIT)
+
+library-search-json: ## Library search with JSON output (make library-search-json Q=<query>)
+	@test -n "$(Q)" || (echo "Usage: make library-search-json Q=<query>" && exit 1)
+	$(REELS_SYNC) $(GLOBAL_FLAGS) --json library search "$(Q)" --limit $(LIMIT)
+
+# --- Benchmarks & API
+benchmark: ## Run the offline extraction/safety benchmark (no API keys)
+	$(VENV_PYTHON) benchmarks/run_benchmark.py
+
+benchmark-json: ## Write the benchmark scorecard to benchmarks/reports/latest.json
+	@mkdir -p benchmarks/reports
+	$(VENV_PYTHON) benchmarks/run_benchmark.py --json --output benchmarks/reports/latest.json
+
+retrieval-eval: ## Score library search on the frozen retrieval corpus and print the report
+	$(VENV_PYTHON) benchmarks/eval_retrieval.py
+
+retrieval-gate: ## Fail if retrieval metrics regressed against BASELINE=$(BASELINE)
+	$(VENV_PYTHON) benchmarks/eval_retrieval.py --check $(BASELINE)
+
+retrieval-baseline: ## Regenerate BASELINE after an intended search or corpus change
+	$(VENV_PYTHON) benchmarks/eval_retrieval.py --write-baseline $(BASELINE)
+
+api-test: ## Run the Bruno collection against a running `make serve` (TOKEN=<api token>, BRU=$(BRU))
+	@command -v $(BRU) >/dev/null 2>&1 || (echo "Bruno CLI not found: npm install -g @usebruno/cli" && exit 1)
+	cd bruno && $(BRU) run -r --env local --env-var baseUrl=http://$(HOST):$(PORT) $(if $(TOKEN),--env-var token=$(TOKEN),)
 
 # --- Docker
 docker-build: ## Build Docker image via docker compose
