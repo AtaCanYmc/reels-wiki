@@ -1,0 +1,29 @@
+meta {
+  name: v1 List Library Sources
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/v1/library/sources?limit=20&offset=0
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  // Feed the first source into requests 16 and 17. Source ids look like "ig:<shortcode>", so encode them.
+  const first = (res.body.sources || [])[0];
+  bru.setVar("sourceId", first ? encodeURIComponent(first.source_id) : "ig%3Anone");
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+  res.body.count: isNumber
+  res.body.total: isNumber
+  res.body.sources: isArray
+}

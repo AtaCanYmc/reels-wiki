@@ -1,0 +1,23 @@
+meta {
+  name: v1 Library Search
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/v1/library/search?q=obsidian&limit=5
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+  res.body.count: isNumber
+  res.body.hits: isArray
+  res.body.mode: isString
+}

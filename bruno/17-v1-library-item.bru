@@ -1,0 +1,27 @@
+meta {
+  name: v1 Get Library Item
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/v1/library/items/{{itemId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  // itemId comes from request 16; a source without extracted items yields 404.
+  test("returns the item, or 404 when there is none", function () {
+    const status = res.getStatus();
+    expect([200, 404]).to.include(status);
+    expect(res.getBody().api_version).to.equal(1);
+    if (status === 200) {
+      expect(res.getBody().item.item_id).to.be.a("string");
+    }
+  });
+}

@@ -1,0 +1,35 @@
+meta {
+  name: v1 Get Library Source
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/v1/library/sources/{{sourceId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  // Feed the first active item into request 17; an empty library leaves a placeholder that 404s.
+  const items = (res.body && res.body.items) || [];
+  bru.setVar("itemId", items.length ? items[0].item_id : "ki_none");
+}
+
+tests {
+  // sourceId comes from request 15; an empty library has no sources, so 404 is also correct.
+  test("returns the source with evidence and items, or 404 when the library is empty", function () {
+    const status = res.getStatus();
+    expect([200, 404]).to.include(status);
+    expect(res.getBody().api_version).to.equal(1);
+    if (status === 200) {
+      expect(res.getBody().source).to.be.an("object");
+      expect(res.getBody().evidence).to.be.an("array");
+      expect(res.getBody().items).to.be.an("array");
+    }
+  });
+}
