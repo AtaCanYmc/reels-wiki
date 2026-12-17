@@ -74,6 +74,13 @@ reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process   # or:
 | Knowledge Review | Available (reviews need `http.write_api`) | `GET /v1/library/items*`, `POST /v1/library/items/<id>/review` |
 | Search Workbench | Available | `/v1/library/search`, `/v1/library/search/explain`, `/v1/library/eval` |
 
+Every panel opens with a one-line description and a **How this works, CLI and API** panel. It explains the terms the page uses and lists the matching `reels-sync` commands and API routes, each with a copy button. The `curl` examples read the token from `$REELS_WIKI_HTTP_TOKEN` and never contain it.
+
+- **Links:** the address keeps the open panel (`/studio#queue`), so a reload or a shared link opens the same page.
+- **Errors:** a failed request shows what went wrong and how to fix it, for example a wrong token, write routes being off, or setup not finished. The header pill shows whether the Studio is connected.
+- **Job details:** the Queue Inspector shows the job's shortcode and URL with copy buttons. It explains whether a failure is retried, and a **Debug this job: CLI and API** panel lists the CLI commands and `curl` calls for that job.
+- **Logs:** lines are coloured by level, and you can filter them as you type and copy the visible lines. Secrets are redacted on the server before lines reach the page.
+
 ### System Diagnostics
 
 Shows doctor checks (Python, ffmpeg, cookies, API key presence, vault), the queue and library databases (schema version, integrity, job counts, foreign-key problems, row counts), configuration hints that explain empty panels, provider readiness, storage sizes, the effective config and a live log tail. The "Reconcile" option adds the `library doctor` report; it never repairs.

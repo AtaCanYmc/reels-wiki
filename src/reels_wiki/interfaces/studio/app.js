@@ -18,6 +18,7 @@ function setStatus(text, isError = false) {
   const s = $('status');
   s.textContent = text;
   s.classList.toggle('err', isError);
+  if (!isError && typeof updateConn === 'function') updateConn();
 }
 
 async function api(path, payload) {
@@ -29,9 +30,22 @@ async function api(path, payload) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(payload);
   }
-  const res = await fetch(path, init);
-  if (res.status === 401) throw new Error('Unauthorized: paste the token that reels-sync serve printed.');
-  const body = await res.json();
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    const err = new Error('The server did not answer ' + path);
+    err.status = 0;
+    throw err;
+  }
+  if (res.status === 401) {
+    const err = new Error('Unauthorized');
+    err.status = 401;
+    err.body = {};
+    throw err;
+  }
+  let body;
+  try { body = await res.json(); } catch { body = { error: 'HTTP ' + res.status + ' (not JSON)' }; }
   if (!res.ok) {
     const err = new Error(body.error || ('HTTP ' + res.status));
     err.status = res.status;
@@ -52,13 +66,23 @@ function applyWriteApi(on) {
 const pill = (ok) => el('span', { class: 'pill ' + (ok === null || ok === undefined ? 'na' : ok ? 'ok' : 'bad') },
   ok === null || ok === undefined ? 'n/a' : ok ? 'OK' : 'FAIL');
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
-const show = (v) => v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+// Flat objects and arrays read as "processed 6 · skipped 1" / "1, 2"; nested ones stay JSON.
+const flat = (v) => Object.values(v).every((x) => x === null || typeof x !== 'object');
+const show = (v) => {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return flat(v) ? v.join(', ') : JSON.stringify(v);
+  if (typeof v === 'object') return flat(v) ? Object.entries(v).map(([k, x]) => `${k.replace(/_/g, ' ')} ${x}`).join(' · ') : JSON.stringify(v);
+  return String(v);
+};
 
-function card(title, ok, rows) {
-  return el('div', { class: 'card' },
+// A titled key/value card. ``fix`` (shown only when ok is false) says how to resolve the problem; values that are
+// already DOM nodes (copyable ids, links) are kept as they are.
+function card(title, ok, rows, fix) {
+  return el('div', { class: 'card' + (ok === false ? ' card-bad' : '') },
     el('h4', {}, title, ok === 'info' ? null : pill(ok)),
-    el('dl', {}, Object.entries(rows).filter(([, v]) => show(v) !== '')
-      .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, show(v))])));
+    el('dl', {}, Object.entries(rows).filter(([, v]) => v instanceof Node || show(v) !== '')
+      .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v instanceof Node ? v : show(v))])),
+    ok === false && fix ? (typeof fix === 'string' ? el('p', { class: 'fix' }, fix) : fix) : null);
 }
 
 function table(headers, rows) {
@@ -67,21 +91,236 @@ function table(headers, rows) {
     el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) => c instanceof Node ? el('td', {}, c) : el('td', { class: typeof c === 'number' ? 'num' : '' }, show(c)))))));
 }
 
+// ------------------------------------------------------------------ shared UX helpers
+// Copyable commands, empty/loading states and errors that say how to fix them.
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = el('textarea', { class: 'offscreen', 'aria-hidden': 'true' }); ta.value = text; document.body.append(ta);
+    ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  if (btn) { const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = old; }, 1200); }
+}
+
+function copyButton(text, label = 'Copy') {
+  const b = el('button', { type: 'button', class: 'copy', title: 'Copy to clipboard' }, label);
+  b.addEventListener('click', (ev) => { ev.stopPropagation(); copyText(text, b); });
+  return b;
+}
+
+// One shell command with a copy button and an optional explanation.
+function cmd(text, desc) {
+  return el('div', { class: 'cmd' }, el('code', {}, text), copyButton(text), desc ? el('span', { class: 'cmd-desc' }, desc) : null);
+}
+
+// A value worth copying (ids, paths): monospace with a small copy button.
+function copyable(text) {
+  if (text === null || text === undefined || text === '') return '';
+  return el('span', { class: 'copyable' }, el('span', { class: 'mono' }, String(text)), copyButton(String(text), '⧉'));
+}
+
+const curlFor = (path) => 'curl -s -H "Authorization: Bearer $REELS_WIKI_HTTP_TOKEN" "' + location.origin + path + '"';
+
+function loading(node, text = 'Loading...') {
+  node.replaceChildren(el('p', { class: 'muted loading' }, el('span', { class: 'spin' }), ' ' + text));
+}
+
+function emptyState(title, body, commands = []) {
+  return el('div', { class: 'empty' }, el('strong', {}, title), body ? el('p', {}, body) : null, ...commands.map(([c, d]) => cmd(c, d)));
+}
+
+// Turn an API or network error into what happened and what to do about it.
+function explainError(err) {
+  const b = err.body || {};
+  const fixes = [];
+  const cmds = [];
+  let title = err.message || 'Something went wrong';
+  if (err.status === 0) {
+    title = 'The Studio server is not reachable.';
+    fixes.push('Start it again in a terminal, then reload this page.');
+    cmds.push(['reels-sync studio', 'serves the Studio on http://127.0.0.1:8765/studio']);
+  } else if (err.status === 401) {
+    title = 'The API token is missing or wrong.';
+    fixes.push('Paste the token that reels-sync studio (or serve) printed into the field at the top right.');
+    fixes.push('Each server start makes a new token unless REELS_WIKI_HTTP_TOKEN is set.');
+    cmds.push(['export REELS_WIKI_HTTP_TOKEN="$(openssl rand -hex 24)"', 'a fixed token for every start (set it before starting the server)']);
+  } else if (err.status === 403 && /write API disabled/.test(err.message)) {
+    title = 'This action changes data, and the Studio write API is off.';
+    fixes.push('Set http.write_api: true in config.yaml and restart the server, or try it in a mock sandbox.');
+    cmds.push(['reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox', 'a sandbox with writes on and no paid calls']);
+  } else if (err.status === 403) {
+    fixes.push('Open the Studio from the address the server printed (127.0.0.1 or localhost); other pages and extensions are refused.');
+  } else if (err.status === 503 && b.setup_required) {
+    title = 'reels-wiki is not set up yet.';
+    fixes.push('Finish the setup wizard (Settings: Setup wizard).');
+  } else if (err.status === 409) {
+    if (b.reason) fixes.push('Reason: ' + b.reason.replace(/_/g, ' ') + '.');
+    fixes.push('Refresh to load the current state, then try again.');
+  } else if (err.status === 404) {
+    fixes.push('It may have been removed or renamed; refresh the list.');
+  } else if (err.status >= 500) {
+    fixes.push('Open System Diagnostics and read the newest ERROR lines in Logs; the full traceback is in the terminal running the server.');
+  }
+  if (b.hint) fixes.unshift(b.hint);
+  return { title, fixes, cmds };
+}
+
+function errorBox(err) {
+  const e = explainError(err);
+  return el('div', { class: 'errbox', role: 'alert' }, el('strong', {}, e.title),
+    e.fixes.length ? el('ul', {}, e.fixes.map((f) => el('li', {}, f))) : null,
+    ...e.cmds.map(([c, d]) => cmd(c, d)),
+    err.status ? el('span', { class: 'muted small' }, 'HTTP ' + err.status) : null);
+}
+
+function showError(err) {
+  const s = $('status');
+  s.classList.add('err');
+  s.replaceChildren(errorBox(err));
+  updateConn(err.status === 0 ? 'down' : err.status === 401 ? 'token' : null);
+}
+
+function updateConn(state) {
+  const c = $('conn');
+  if (!c) return;
+  const st = state || (sessionStorage.getItem(TOKEN_KEY) ? 'ok' : 'token');
+  c.className = 'conn conn-' + st;
+  c.textContent = { ok: 'connected', token: 'token needed', down: 'server unreachable' }[st];
+  c.title = location.origin;
+}
+
+// In a mock sandbox the terminal commands would act on the real configuration, not on this sandbox.
+let studioMock = false;
+const mockNote = () => studioMock ? el('p', { class: 'hint small' },
+  'This Studio runs a mock sandbox. The commands below use your real configuration, not this sandbox.') : null;
+
+// Per-panel help: what it is for, the concepts it shows, and the matching CLI and API.
+const PANEL_HELP = {
+  diagnostics: {
+    intro: 'Checks that everything reels-wiki needs is installed and healthy: Python, FFmpeg, API keys, the queue and library databases, providers and storage.',
+    concepts: [
+      ['Doctor', 'the same checks as reels-sync doctor. A red card blocks processing or a step of it; each card says what is missing.'],
+      ['Queue database', 'sources/.reels_queue.sqlite: one row per captured URL with its status, attempts and lease.'],
+      ['Knowledge Library', 'sources/library.sqlite: sources, timed evidence, processing runs and knowledge items. It works without Obsidian.'],
+      ['Reconcile', 'compares the queue, the stored artifacts and the library and lists what is out of step (read-only here).'],
+      ['Write API', 'http.write_api. Off by default; when off, the Studio only reads.'],
+    ],
+    cli: [['reels-sync doctor', 'the same health checks in the terminal'], ['reels-sync --json stats', 'queue counts as JSON'],
+      ['reels-sync library doctor', 'reconcile report'], ['reels-sync library doctor --repair', 're-import artifacts missing from the library']],
+    api: ['/v1/system/health?deep=1', '/v1/system/providers', '/v1/system/storage', '/v1/system/config', '/v1/system/logs?level=WARNING'],
+  },
+  queue: {
+    intro: 'Every captured URL is a job in the queue. Follow a job through its states, see why it failed, and requeue it.',
+    concepts: [
+      ['pending', 'waiting to be processed.'], ['processing', 'a worker holds its lease right now.'],
+      ['processed', 'done: artifact saved and knowledge written.'], ['skipped', 'nothing worth keeping (for example an empty reel); the reason is shown.'],
+      ['failed', 'the last attempt failed. A retryable error is tried again after a delay; see Retry.'],
+      ['dead_letter', 'gave up after the maximum attempts or a permanent error. Requeue it once the cause is fixed.'],
+      ['Lease, epoch, token', 'with queue.fencing on, a worker claims a job for a limited time (lease) and must keep a heartbeat. The epoch counts claims; the token proves which worker may write. Only fingerprints are shown.'],
+    ],
+    cli: [['reels-sync process --limit 5', 'process up to five pending jobs'], ['reels-sync process --retry-failed', 'also retry failed jobs'],
+      ['reels-sync process --dry-run', 'show what would run, change nothing'], ['reels-sync --json stats', 'counts per status']],
+    api: ['/v1/queue/jobs?status=failed', '/v1/queue/jobs/<shortcode>', '/v1/queue/jobs/<shortcode>/events'],
+  },
+  evidence: {
+    intro: 'Inspect what was extracted from each reel and where every knowledge item came from.',
+    concepts: [
+      ['Source', 'one reel or post, identified by a stable source id.'],
+      ['Evidence segment', 'a piece of caption, subtitle, transcript, OCR or visual description, with its time in the video when known.'],
+      ['Artifact', 'the stored extraction (sources/reels/<id>.json) that evidence came from.'],
+      ['Run', 'one extraction or synthesis pass, with its stages, timing, tokens and cost.'],
+      ['Item', 'a knowledge item (fact, how-to, warning...) that cites evidence ids.'],
+    ],
+    cli: [['reels-sync library import --dry-run', 'what a backfill from stored artifacts would add'], ['reels-sync library import', 'backfill the library (idempotent)']],
+    api: ['/v1/library/sources?limit=20', '/v1/library/sources/<source_id>', '/v1/library/sources/<source_id>/runs', '/v1/library/runs/<run_id>', '/v1/library/evidence/<evidence_id>'],
+  },
+  capture: {
+    intro: 'Add reels to the queue by URL, or check what adding one would do without writing anything.',
+    concepts: [
+      ['Supported URLs', 'Instagram /reel/, /reels/, /p/, /tv/ and share links; YouTube Shorts; TikTok videos.'],
+      ['Duplicates', 'a URL already in the queue is reported with its status and never queued twice.'],
+      ['Source label', 'where a capture came from (studio, cli, telegram, extension); shown in the queue.'],
+    ],
+    cli: [['reels-sync ingest "https://www.instagram.com/reel/SHORTCODE/"', 'queue one URL'], ['reels-sync import-ig ~/Downloads/instagram-export', 'queue every saved post from an Instagram data export']],
+    api: [],
+  },
+  processing: {
+    intro: 'Run the pipeline from here and watch each item finish. Tasks run in the background, one at a time.',
+    concepts: [
+      ['Process', 'extracts pending jobs (metadata, subtitles, transcription, frames), then writes knowledge items (and notes, if a notes folder is set).'],
+      ['Reprocess', 'writes knowledge again from stored artifacts: nothing is downloaded or transcribed again.'],
+      ['Process lock', 'one processor per library. A task started while a CLI run holds the lock ends with that error.'],
+      ['Run metrics', 'wall time per stage, tokens and cost from the library runs. Cost needs a pricing: table.'],
+    ],
+    cli: [['reels-sync process', 'process every pending job'], ['reels-sync reprocess SHORTCODE', 're-synthesize one stored artifact'],
+      ['reels-sync reprocess --all --dry-run', 'preview reprocessing everything'], ['reels-sync studio --mock --sandbox ./reels-wiki-studio-sandbox --process', 'try it offline with synthetic reels']],
+    api: ['/v1/tasks', '/v1/library/run-metrics'],
+  },
+  review: {
+    intro: 'Accept, reject or edit the knowledge items extracted from your reels. Your decisions are kept when a reel is processed again.',
+    concepts: [
+      ['Review status', 'unreviewed, accepted, edited or rejected. Rejected items are hidden from search unless asked for.'],
+      ['Lifecycle', 'active; needs_review when the extractor was unsure; superseded when a newer run replaced it.'],
+      ['Edit', 'stored as an override beside the original, so the original text stays available and Restore brings it back.'],
+      ['Revision', 'a fingerprint of the item; a save is refused (stale) if someone changed it since you opened it.'],
+    ],
+    cli: [['reels-sync library search "query" --include-rejected', 'search including rejected items']],
+    api: ['/v1/library/items?review_status=unreviewed', '/v1/library/items/<item_id>', '/v1/library/items/<item_id>/reviews'],
+  },
+  search: {
+    intro: 'Search the Knowledge Library and see exactly how the query was read and why each result matched.',
+    concepts: [
+      ['FTS5 / bm25', 'SQLite full-text search; bm25 ranks by how often and where the words appear. Lower raw scores rank higher.'],
+      ['Tokens', 'the words the query was split into, after lower-casing and folding Turkish ı to i.'],
+      ['AND, then OR', 'results must contain every token; with no AND match, any token is enough.'],
+      ['Retrieval gate', 'a fixed corpus and query set that must not get worse when search changes.'],
+    ],
+    cli: [['reels-sync library search "redis ttl"', 'the same search in the terminal'], ['make retrieval-gate', 'run the gate from a checkout']],
+    api: ['/v1/library/search?q=redis', '/v1/library/search/explain?q=redis', '/v1/library/eval'],
+  },
+};
+
+function renderHelp(name) {
+  const h = PANEL_HELP[name];
+  const sec = $('panel-' + name);
+  if (!h || !sec || sec.querySelector('.panel-help')) return;
+  const box = el('div', { class: 'panel-help' }, el('p', { class: 'intro' }, h.intro));
+  const details = el('details', { class: 'help' }, el('summary', {}, 'How this works, CLI and API'));
+  if (h.concepts.length) details.append(el('h4', {}, 'Concepts'), el('dl', { class: 'concepts' }, h.concepts.flatMap(([t, d]) => [el('dt', {}, t), el('dd', {}, d)])));
+  if (h.cli.length) details.append(el('h4', {}, 'Same thing from the terminal'), ...[mockNote()].filter(Boolean), ...h.cli.map(([c, d]) => cmd(c, d)));
+  if (h.api.length) {
+    details.append(el('h4', {}, 'API used by this page'),
+      el('p', { class: 'muted small' }, 'Every /v1 route needs the token. Export the one you pasted as REELS_WIKI_HTTP_TOKEN to run these; replace <...> with a real id.'),
+      ...h.api.map((p) => cmd(curlFor(p))));
+  }
+  box.append(details);
+  sec.querySelector('.panel-head').after(box);
+}
+
 function renderHealth(h) {
   $('hints').replaceChildren(...(h.hints || []).map((t) => el('div', { class: 'hint' }, t)));
   const d = h.doctor;
+  const keyEnv = d.api_keys.primary_provider === 'gemini' ? 'GEMINI_API_KEY' : 'GROQ_API_KEY';
   const cards = [
-    card('Python', d.python.ok, { version: d.python.version }),
-    card('ffmpeg', d.ffmpeg.ok, { path: d.ffmpeg.path || 'not found' }),
-    card('Cookies', d.cookies.ok, { browser: d.cookies.cookies_from_browser, file: d.cookies.cookies_file }),
-    card('API keys', d.api_keys.ok, { primary: d.api_keys.primary_provider, fallback: d.api_keys.fallback_provider,
-      groq: d.api_keys.groq_configured ? 'set' : 'not set', gemini: d.api_keys.gemini_configured ? 'set' : 'not set' }),
-    card('Vault', d.vault.ok, { path: d.vault.path, writable: d.vault.writable }),
-    card('Queue database', h.queue.ok, { exists: h.queue.exists, schema: show(h.queue.schema_versions) + ' / ' + h.queue.latest_schema,
-      integrity: h.queue.integrity, jobs: h.queue.jobs_by_status, note: h.queue.note || h.queue.error }),
+    card('Python', d.python.ok, { version: d.python.version }, 'Install Python 3.10 or newer and reinstall reels-wiki.'),
+    card('FFmpeg (optional)', d.ffmpeg.ok ? true : null, { path: d.ffmpeg.path || 'not found: audio transcription and frame reading are skipped' }),
+    card('Instagram cookies (optional)', d.cookies.ok ? true : null, { browser: d.cookies.cookies_from_browser, file: d.cookies.cookies_file,
+      note: d.cookies.ok ? '' : 'none: public reels still work; private or rate-limited ones may fail' }),
+    h.settings.mock_enabled ? card('API keys', 'info', { status: 'not needed: mock mode uses the mock provider and makes no network calls' }) : card('API keys', d.api_keys.ok, { primary: d.api_keys.primary_provider, fallback: d.api_keys.fallback_provider,
+      groq: d.api_keys.groq_configured ? 'set' : 'not set', gemini: d.api_keys.gemini_configured ? 'set' : 'not set' },
+    el('div', { class: 'fix' }, 'Add ' + keyEnv + ' to the .env beside config.yaml (or use the Setup wizard), then restart the server.', cmd('reels-sync studio --setup'))),
+    h.settings.has_vault
+      ? card('Notes folder', d.vault.ok, { path: copyable(d.vault.path), writable: d.vault.writable }, 'Create the folder or make it writable, or switch to library only in the Setup wizard.')
+      : card('Notes folder', 'info', { status: 'not used: knowledge lives in the library only (no Obsidian needed)' }),
+    card('Library folder', 'info', { path: copyable(h.settings.library_root) }),
+    card('Queue database', h.queue.exists ? h.queue.ok : null, { exists: h.queue.exists, schema: show(h.queue.schema_versions) + ' / ' + h.queue.latest_schema,
+      integrity: h.queue.integrity, jobs: h.queue.jobs_by_status, note: h.queue.note || h.queue.error },
+    'Back up sources/ and run reels-sync library doctor; a failed integrity check means the file is damaged.'),
     card('Library database', h.library.ok, { enabled: h.library.enabled, exists: h.library.exists,
       schema: show(h.library.schema_versions) + ' / ' + h.library.latest_schema, integrity: h.library.integrity,
-      'FK problems': h.library.foreign_key_problems, counts: h.library.counts, note: h.library.note || h.library.error }),
+      'FK problems': h.library.foreign_key_problems, counts: h.library.counts, note: h.library.note || h.library.error },
+    el('div', { class: 'fix' }, 'Check the report, then repair from the stored artifacts:', cmd('reels-sync library doctor --repair'))),
   ];
   if (h.reconcile) {
     cards.push(card('Reconcile', h.reconcile.ok, { open: h.reconcile.open, skipped: h.reconcile.skipped,
@@ -110,12 +349,20 @@ function renderStorage(s) {
   $('storage').replaceChildren(table(['Item', 'Path', 'Size', 'WAL', 'Backups or files'], [
     db('Queue', s.queue_db), db('Library', s.library_db), files('Artifacts', s.artifacts),
     files('Artifact backups', s.artifact_backups), ['Queue log', s.queue_log.path, fmtBytes(s.queue_log.bytes), '', ''],
-    db('Vault embeddings', s.vault_embeddings_db),
+    db('Note search embeddings (optional)', s.vault_embeddings_db),
   ]));
 }
 
+const SECRET_HELP = {
+  groq_api_key: 'GROQ_API_KEY: Groq synthesis and Groq Whisper transcription',
+  gemini_api_key: 'GEMINI_API_KEY: Gemini synthesis and frame reading (vision)',
+  telegram_bot_token: 'TELEGRAM_BOT_TOKEN: the Telegram capture bot',
+  telegram_allowed_chat_id: 'TELEGRAM_ALLOWED_CHAT_ID: the only chat the bot accepts',
+  'synthesis.ollama_api_key': 'only for an Ollama server behind an API key',
+  REELS_WIKI_HTTP_TOKEN: 'fixed API token for this server; without it each start makes a new one',
+};
 function renderConfig(c) {
-  $('secrets').replaceChildren(table(['Secret', 'Set'], Object.entries(c.secrets).map(([k, v]) => [k, v.set ? 'set' : 'not set'])));
+  $('secrets').replaceChildren(table(['Secret', 'Set', 'Used for'], Object.entries(c.secrets).map(([k, v]) => [k, v.set ? 'set' : 'not set', SECRET_HELP[k] || ''])));
   $('config').textContent = JSON.stringify(c.config, null, 2);
 }
 
@@ -123,15 +370,26 @@ let logSince = 0;
 async function loadLogs(reset = false) {
   if (reset) { logSince = 0; $('logs').textContent = ''; }
   const data = await api('/v1/system/logs?level=' + encodeURIComponent($('loglevel').value) + '&since=' + logSince);
-  $('logmeta').textContent = 'Logger level: ' + data.effective_level;
   for (const r of data.records) {
-    $('logs').append(document.createTextNode(r.time + ' ' + r.level.padEnd(7) + ' ' + r.logger + ': ' + r.message + '\n'));
+    $('logs').append(el('span', { class: 'log log-' + r.level.toLowerCase() }, r.time + ' ' + r.level.padEnd(7) + ' ' + r.logger + ': ' + r.message + '\n'));
     logSince = Math.max(logSince, r.seq);
   }
+  const n = $('logs').childElementCount;
+  $('logmeta').textContent = n + ' lines · logger level ' + data.effective_level + ' · secrets are redacted';
+  if (!n) $('logs').append(el('span', { class: 'muted' }, 'No log lines at this level yet. Lower the level or run something.'));
+  filterLogs();
 }
+
+function filterLogs() {
+  const q = $('logfilter').value.trim().toLowerCase();
+  for (const line of $('logs').querySelectorAll('.log')) line.hidden = !!q && !line.textContent.toLowerCase().includes(q);
+}
+
+const visibleLogText = () => [...$('logs').querySelectorAll('.log')].filter((l) => !l.hidden).map((l) => l.textContent).join('');
 
 async function loadDiagnostics() {
   setStatus('Loading...');
+  if (!$('health').childElementCount) loading($('health'), 'Running checks...');
   try {
     const deep = $('deep').checked ? '?deep=1' : '';
     const [health, providers, storage, config] = await Promise.all([
@@ -141,7 +399,7 @@ async function loadDiagnostics() {
     await loadLogs(true);
     setStatus('Updated ' + new Date().toLocaleTimeString());
   } catch (err) {
-    setStatus(err.message, true);
+    showError(err);
   }
 }
 
@@ -191,10 +449,14 @@ function renderJobs(data) {
   });
   $('q-table').replaceChildren(el('table', {},
     el('thead', {}, el('tr', {}, ['Job', 'Status', 'Attempts', 'Epoch', 'Token', 'Lease', 'Heartbeat', 'Retry', 'Error class', 'Error or skip reason', 'Updated'].map((h) => el('th', {}, h)))),
-    el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '11', class: 'muted' }, 'No jobs.'))])));
+    el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '11' }, queueState.status
+      ? emptyState('No ' + queueState.status.replace('_', ' ') + ' jobs.', 'Pick another status above.')
+      : emptyState('The queue is empty.', 'Capture a reel in the Capture Playground, or from the terminal:',
+        [['reels-sync ingest "https://www.instagram.com/reel/SHORTCODE/"', 'queue one URL']])))])));
 }
 
 async function loadQueue() {
+  if (!$('q-table').childElementCount) loading($('q-table'), 'Loading jobs...');
   try {
     const q = new URLSearchParams({ limit: String(PAGE), offset: String(queueState.offset) });
     if (queueState.status) q.set('status', queueState.status);
@@ -206,7 +468,7 @@ async function loadQueue() {
     renderJobs(data);
     setStatus('Queue updated ' + new Date().toLocaleTimeString());
   } catch (err) {
-    setStatus(err.message, true);
+    showError(err);
   }
 }
 
@@ -216,12 +478,17 @@ async function loadJob(shortcode) {
     const [{ job }, ev] = await Promise.all([api('/v1/queue/jobs/' + enc), api('/v1/queue/jobs/' + enc + '/events')]);
     $('q-detail').hidden = false;
     $('q-detail-title').textContent = 'Job ' + job.shortcode;
+    const errHelp = { retryable: 'a temporary problem (network, rate limit, timeout); it is retried automatically after a delay.',
+      permanent: 'retrying will not help (bad URL, removed or private reel, invalid key) until the cause is fixed; then requeue.' };
     $('q-detail-card').replaceChildren(
-      card('State', !['failed', 'dead_letter'].includes(job.status), { status: job.status, source: job.source, attempts: job.attempts + '/' + job.max_attempts,
+      card('State', !['failed', 'dead_letter'].includes(job.status), { shortcode: copyable(job.shortcode), url: safeLink(job.url, job.url),
+        status: job.status, source: job.source, attempts: job.attempts + '/' + job.max_attempts,
         enqueued: job.enqueued_at, updated: job.updated_at, note: job.note_path }),
       card('Lease', job.status === 'processing' ? job.lease_live : null, { owner: job.lease_owner, epoch: job.lease_epoch, token: job.lease_token_fp,
         expires: job.lease_expires_at, heartbeat: job.heartbeat_at }),
-      card('Retry', job.last_error_class === 'permanent' ? false : null, { 'error class': job.last_error_class, 'next attempt': job.next_attempt_at, error: job.error }));
+      card('Retry', job.last_error_class === 'permanent' ? false : null, { 'error class': job.last_error_class, 'next attempt': job.next_attempt_at, error: job.error },
+        errHelp[job.last_error_class]),
+      jobDebug(job));
     const requeueable = ['failed', 'dead_letter'].includes(job.status);
     $('q-requeue').hidden = !requeueable;
     $('q-requeue').dataset.shortcode = job.shortcode;
@@ -229,11 +496,26 @@ async function loadJob(shortcode) {
     $('q-requeue-note').textContent = requeueable
       ? 'Back to pending at lease epoch ' + (job.lease_epoch ?? 0) + '; attempts stay at ' + job.attempts + ' unless reset.' : '';
     renderSandbox(job);
-    $('q-events').replaceChildren(table(['#', 'Time', 'Event', 'Status', 'Detail'],
-      ev.events.map((e) => [e.id, e.created_at, e.event_type, e.status, e.detail || ''])));
+    $('q-events').replaceChildren(ev.events.length ? table(['#', 'Time', 'Event', 'Status', 'Detail'],
+      ev.events.map((e) => [e.id, e.created_at, e.event_type, e.status, e.detail || '']))
+      : emptyState('No events recorded for this job yet.', 'Events appear when the job is claimed, retried, finished or requeued.'));
   } catch (err) {
-    setStatus(err.message, true);
+    showError(err);
   }
+}
+
+// Commands and API calls to reproduce or dig into one job from a terminal.
+function jobDebug(job) {
+  const sc = job.shortcode;
+  const enc = encodeURIComponent(sc);
+  const lines = [];
+  if (['pending'].includes(job.status)) lines.push(['reels-sync process --limit 1', 'process the next pending job (oldest first)']);
+  if (['failed', 'dead_letter'].includes(job.status)) lines.push(['reels-sync process --retry-failed --limit 1', 'retry failed jobs after fixing the cause']);
+  if (['processed', 'skipped'].includes(job.status)) lines.push(['reels-sync reprocess ' + sc, 'write knowledge again from the stored artifact (no download)']);
+  lines.push(['reels-sync -v process --dry-run', 'see what would run, with debug logging']);
+  return el('details', { class: 'help card-wide' }, el('summary', {}, 'Debug this job: CLI and API'), mockNote(),
+    ...lines.map(([c, d]) => cmd(c, d)), cmd(curlFor('/v1/queue/jobs/' + enc)), cmd(curlFor('/v1/queue/jobs/' + enc + '/events')),
+    el('p', { class: 'muted small' }, 'The stored artifact, when there is one, is sources/reels/' + sc + '.json under the library folder.'));
 }
 
 async function requeueJob(ev) {
@@ -285,12 +567,12 @@ async function doCapture(dryRun) {
     setStatus(dryRun ? 'Checked.' : 'Done.');
   } catch (err) {
     if (err.body && err.body.result === 'invalid') { $('c-result').replaceChildren(renderCapture(err.body)); setStatus('Not a supported URL.', true); return; }
-    setStatus(err.message, true);
+    showError(err);
   }
 }
 
 async function loadCapture() {
-  try { applyWriteApi((await api('/v1/tasks')).write_api); setStatus(''); } catch (err) { setStatus(err.message, true); }
+  try { applyWriteApi((await api('/v1/tasks')).write_api); setStatus(''); } catch (err) { showError(err); }
 }
 
 // ------------------------------------------------------------------ Processing Lab (S4)
@@ -304,7 +586,7 @@ async function loadTasks() {
   try {
     const data = await api('/v1/tasks');
     applyWriteApi(data.write_api);
-    if (!data.tasks.length) { $('p-tasks').replaceChildren('No tasks yet.'); }
+    if (!data.tasks.length) { $('p-tasks').replaceChildren(emptyState('No tasks yet.', data.write_api ? 'Start processing above; progress shows here as each item finishes.' : 'Starting tasks needs the write API (http.write_api: true). You can also process from the terminal:', data.write_api ? [] : [['reels-sync process', 'process every pending job']])); }
     else {
       const tbl = table(['Task', 'Kind', 'Status', 'Started', 'Events', 'Params'],
         data.tasks.map((t) => [el('span', { class: 'mono' }, t.task_id), t.kind, el('span', { class: 'st st-' + (t.status === 'succeeded' ? 'processed' : t.status === 'failed' ? 'failed' : 'processing') }, t.status),
@@ -320,7 +602,7 @@ async function loadTasks() {
     schedulePoll(Boolean(data.running));
     if (!data.running) loadRunMetrics();
   } catch (err) {
-    setStatus(err.message, true);
+    showError(err);
   }
 }
 
@@ -410,6 +692,7 @@ function renderReviewTabs(counts, life, total) {
 }
 
 async function loadReview() {
+  if (!$('r-table').childElementCount) loading($('r-table'), 'Loading items...');
   try {
     const qs = new URLSearchParams({ limit: String(PAGE), offset: String(reviewState.offset) });
     if (reviewState.status) qs.set('review_status', reviewState.status);
@@ -427,10 +710,13 @@ async function loadReview() {
       tr.addEventListener('click', () => { reviewState.selected = it.item_id; loadItem(it.item_id); loadReview(); });
       tbody.append(tr);
     }
-    $('r-table').replaceChildren(el('table', {}, el('thead', {}, el('tr', {},
-      ['Title', 'Kind', 'Review', 'Lifecycle', 'Source', 'Citations', 'Updated'].map((h) => el('th', {}, h)))), tbody));
+    $('r-table').replaceChildren(data.items.length ? el('table', {}, el('thead', {}, el('tr', {},
+      ['Title', 'Kind', 'Review', 'Lifecycle', 'Source', 'Citations', 'Updated'].map((h) => el('th', {}, h)))), tbody)
+      : data.total ? emptyState('No items match these filters.', 'Choose another review status or lifecycle.')
+        : emptyState('No knowledge items yet.', 'Items are extracted when reels are processed with the knowledge contract (always on without a notes folder).',
+          [['reels-sync process', 'process pending reels']]));
     setStatus('Items updated ' + new Date().toLocaleTimeString());
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 function renderCompare(item) {
@@ -480,7 +766,7 @@ async function loadItem(itemId) {
     $('r-citations').replaceChildren(cites.length ? table(['', 'Modality', 'Time', 'Excerpt', 'Link'], cites) : el('p', { class: 'muted' }, 'No citations.'));
     $('r-history').replaceChildren(hist.reviews.length ? table(['Time', 'Action', 'By', 'Change'],
       hist.reviews.map((r) => [r.created_at, r.action, r.actor, describeReview(r)])) : el('p', { class: 'muted' }, 'Never reviewed.'));
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 async function traceEvidence(sourceId, evidenceId) {
@@ -528,6 +814,7 @@ async function runSearch(ev) {
   if (ev) ev.preventDefault();
   const q = $('s-q').value.trim();
   if (!q) return;
+  loading($('s-results'), 'Searching...');
   try {
     const qs = new URLSearchParams({ q, limit: '20' });
     if ($('s-rejected').checked) qs.set('include_rejected', '1');
@@ -538,7 +825,7 @@ async function runSearch(ev) {
         const why = h.evidence.length ? h.evidence.slice(0, 2).map((e) => e.modality + (e.start_ms === null ? '' : ' ' + ms(e.start_ms)) + ': ' + clip(e.excerpt, 80)).join(' | ')
           : clip(h.text, 120);
         return [i + 1, h.kind, h.title, why, Number(h.score.toFixed(3)), el('span', { class: 'muted' }, 'unavailable'), h.review_status || ''];
-      })) : el('p', { class: 'muted' }, 'No hits.'));
+      })) : emptyState('No results for "' + q + '".', 'Every word must match first, then any word. Check the tokens on the right, try fewer or other words, or include rejected items.'));
     $('s-explain').replaceChildren(
       card('Query', 'info', { normalized: ex.normalized, tokens: ex.tokens.join(' · '), 'AND match': ex.match_and, 'OR fallback': ex.match_or || 'none (one token)' }),
       card('Per token', 'info', Object.fromEntries(ex.per_token.map((t) => [t.token, t.items + ' items, ' + t.evidence + ' evidence']))),
@@ -546,7 +833,7 @@ async function runSearch(ev) {
         'normalization v': ex.normalization_version, 'fts policy v': ex.fts_policy_version, 'AND matches': ex.and_matches.items + ' items, ' + ex.and_matches.evidence + ' evidence',
         vector: ex.vector.reason }));
     setStatus('');
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 async function runProbe(ev) {
@@ -556,7 +843,7 @@ async function runProbe(ev) {
       .map((q) => api('/v1/library/search/explain?' + new URLSearchParams({ q }))));
     const same = JSON.stringify(a.tokens) === JSON.stringify(b.tokens);
     $('s-probe-out').replaceChildren(pill(same), ' ', a.normalized + '  vs  ' + b.normalized + (same ? ' (same tokens)' : ' (different tokens)'));
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 async function runGate() {
@@ -577,7 +864,7 @@ async function runGate() {
         scopes.map(([name, cur, ref]) => [name, cur.queries, ...keys.map((k) => fmt(cur[k], ref ? ref[k] : undefined))])),
       ...g.regressions.map((r) => el('div', { class: 'hint' }, r)));
     setStatus('Gate finished.');
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
   $('s-gate').disabled = false;
 }
 
@@ -590,6 +877,7 @@ const ms = (v) => v === null || v === undefined ? '' : (Math.floor(v / 60000) + 
 const clip = (t, n = 140) => (t || '').length > n ? t.slice(0, n - 1) + '…' : (t || '');
 
 async function loadSources() {
+  if (!$('e-sources').childElementCount) loading($('e-sources'), 'Loading sources...');
   try {
     const data = await api('/v1/library/sources?limit=100');
     const rows = data.sources.map((s) => {
@@ -601,9 +889,11 @@ async function loadSources() {
     });
     $('e-sources').replaceChildren(el('table', {},
       el('thead', {}, el('tr', {}, ['Source', 'Title', 'Creator', 'Duration', 'Items', 'Updated'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '6', class: 'muted' }, 'The library has no sources yet. Enable library.enabled or run reels-sync library import.'))])));
+      el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '6' }, emptyState('The library has no sources yet.',
+        'Sources appear after a reel is processed. With a notes folder, library.enabled must be true; stored artifacts can be imported:',
+        [['reels-sync library import --dry-run', 'see what would be imported'], ['reels-sync library import', 'import stored artifacts (safe to repeat)']])))])));
     setStatus(data.total + ' sources');
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 function renderTimeline(evidence, durationMs) {
@@ -661,7 +951,7 @@ async function selectSegment(id) {
       runBtn,
       card('Cited by', t.cited_by.length ? true : null, Object.fromEntries(t.cited_by.map((c) => [c.item_id.slice(0, 14) + '…', c.title + ' (' + c.role + ', ' + c.review_status + ')']))),
     ].filter(Boolean));
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 async function loadSource(sourceId) {
@@ -689,7 +979,7 @@ async function loadSource(sourceId) {
     $('e-runs').replaceChildren(el('table', {}, el('thead', {}, el('tr', {},
       ['Started', 'Kind', 'Status', 'Mode', 'Tokens', 'Duration', 'Cost', 'Evidence', 'Items', 'Rejections', 'Run'].map((h) => el('th', {}, h)))), tbody));
     loadSources();
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 async function loadRun(runId) {
@@ -700,7 +990,8 @@ async function loadRun(runId) {
     $('e-run-title').textContent = 'Run ' + r.run_id;
     $('e-run-body').replaceChildren(
       el('div', { class: 'cards' },
-        card('Run', r.status === 'committed' ? true : r.status === 'failed' ? false : null, { kind: r.kind, status: r.status, pipeline: r.pipeline_version,
+        card('Run', r.status === 'committed' ? true : r.status === 'failed' ? false : null, { id: copyable(r.run_id), source: copyable(r.source_id),
+          kind: r.kind, status: r.status, pipeline: r.pipeline_version,
           mode: r.extraction_mode, contract: r.contract_version, parent: r.parent_run_id, job: r.job_shortcode, lease: r.lease_token_fp, error: r.error }),
         card('Usage', 'info', { 'tokens in': r.tokens_in, 'tokens out': r.tokens_out, cost: usd(r.cost_micros),
           duration: r.duration_ms === null ? 'not recorded' : msTxt(r.duration_ms), started: r.started_at, finished: r.finished_at })),
@@ -709,7 +1000,7 @@ async function loadRun(runId) {
       el('h3', {}, 'Items'), table(['Item', 'Kind', 'Title', 'Review', 'Lifecycle'], d.items.map((i) => [i.item_id, i.kind, i.title, i.review_status, i.lifecycle])),
       el('h3', {}, 'Rejections'), table(['#', 'Reason', 'Detail'], d.rejections.map((x) => [x.candidate_index, x.reason, x.detail || ''])));
     $('e-run').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } catch (err) { setStatus(err.message, true); }
+  } catch (err) { showError(err); }
 }
 
 let sandboxTools = false;
@@ -946,7 +1237,7 @@ function renderKeys() {
 async function refreshKeys() {
   readForm();
   try { const v = await validate(false); wiz.creds = v.credentials || []; renderKeys(); showFieldErrors(v.errors); }
-  catch (err) { setStatus(err.message, true); }
+  catch (err) { showError(err); }
 }
 
 async function testProvider(provider, key, out, btn) {
@@ -1098,7 +1389,7 @@ async function runVerify() {
 async function loadSetup() {
   try {
     wiz.state = await api('/v1/setup/state');
-  } catch (err) { setStatus(err.message, true); return; }
+  } catch (err) { showError(err); return; }
   if (!wiz.draft) {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { saved = null; }
@@ -1147,6 +1438,9 @@ async function bootstrap() {
       showPanel('setup');
       return;
     }
+    studioMock = !!st.mock;
+    if (st.mock) { $('mode').textContent = 'MOCK · sandbox'; $('mode').classList.add('mock'); }
+    else if (st.summary) $('mode').textContent = st.summary.vault_path ? 'notes folder + library' : 'library only';
     const banner = $('setup-banner');
     if (st.status !== 'complete' && !st.mock) {
       const link = el('button', { type: 'button' }, 'Open the setup wizard');
@@ -1155,19 +1449,29 @@ async function bootstrap() {
       banner.hidden = false;
     } else banner.hidden = true;
   } catch (err) {
-    setStatus(err.message, true);
+    showError(err);
     return;
   }
   showPanel(currentPanel);
 }
 
-const PANELS = { setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
+const PANELS = new Map(Object.entries({ setup: loadSetup, diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel }));
 let currentPanel = 'diagnostics';
 function showPanel(name) {
+  // A Map, not a plain object: names such as 'toString' from the address bar must not resolve to a function.
+  const load = PANELS.get(name) || PANELS.get('diagnostics');
+  if (!PANELS.has(name)) name = 'diagnostics';
   currentPanel = name;
-  for (const b of document.querySelectorAll('#nav button[data-panel]')) b.classList.toggle('active', b.dataset.panel === name);
+  for (const b of document.querySelectorAll('#nav button[data-panel]')) {
+    b.classList.toggle('active', b.dataset.panel === name);
+    if (b.dataset.panel === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
   for (const sec of document.querySelectorAll('section.panel')) sec.hidden = sec.id !== 'panel-' + name;
-  PANELS[name]();
+  renderHelp(name);
+  // Deep link: the address keeps the open panel (#queue, #review...), so a reload or a shared link lands here.
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  document.title = $('panel-' + name).querySelector('h2').textContent + ' · reels-wiki Studio';
+  load();
 }
 
 function init() {
@@ -1181,7 +1485,7 @@ function init() {
   $('forget').addEventListener('click', () => { sessionStorage.removeItem(TOKEN_KEY); setStatus('Token forgotten.'); });
   $('refresh').addEventListener('click', loadDiagnostics);
   $('deep').addEventListener('change', loadDiagnostics);
-  $('loglevel').addEventListener('change', () => loadLogs(true).catch((e) => setStatus(e.message, true)));
+  $('loglevel').addEventListener('change', () => loadLogs(true).catch((e) => showError(e)));
   for (const b of document.querySelectorAll('#nav button[data-panel]')) b.addEventListener('click', () => showPanel(b.dataset.panel));
   $('q-refresh').addEventListener('click', loadQueue);
   $('e-refresh').addEventListener('click', loadSources);
@@ -1234,6 +1538,11 @@ function init() {
   // reels-sync studio prints the page URL with #token=...; the fragment never reaches the server or its logs.
   const m = location.hash.match(/^#token=([A-Za-z0-9_\-.~]{8,256})$/);
   if (m) { sessionStorage.setItem(TOKEN_KEY, m[1]); history.replaceState(null, '', location.pathname); }
+  const wanted = location.hash.slice(1);
+  if (PANELS.has(wanted) && wanted !== 'setup') currentPanel = wanted;
+  updateConn();
+  $('logfilter').addEventListener('input', filterLogs);
+  $('logcopy').addEventListener('click', (ev) => copyText(visibleLogText(), ev.target));
   if (sessionStorage.getItem(TOKEN_KEY)) bootstrap(); else setStatus('Paste the API token that reels-sync studio printed.');
 }
 

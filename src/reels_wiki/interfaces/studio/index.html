@@ -11,29 +11,34 @@
 <body>
 <header class="top">
   <h1>reels-wiki Studio</h1>
-  <span class="tag" id="mode">local</span>
+  <span class="tag" id="mode" title="What this server is running on">local</span>
+  <span class="conn" id="conn" role="status">token needed</span>
   <span class="grow"></span>
   <form id="auth" class="auth" autocomplete="off">
     <label for="token">API token</label>
-    <input id="token" type="password" placeholder="printed by reels-sync serve" spellcheck="false">
+    <input id="token" type="password" placeholder="printed by reels-sync studio" spellcheck="false" autocomplete="off">
     <button type="submit">Use token</button>
     <button type="button" id="forget">Forget</button>
   </form>
 </header>
 <div class="layout">
   <nav id="nav" aria-label="Studio panels">
-    <button data-panel="diagnostics" class="active">System Diagnostics</button>
-    <button data-panel="queue">Queue Inspector</button>
-    <button data-panel="evidence">Evidence Inspector</button>
-    <button data-panel="capture">Capture Playground</button>
-    <button data-panel="processing">Processing Lab</button>
-    <button data-panel="review">Knowledge Review</button>
-    <button data-panel="search">Search Workbench</button>
+    <span class="nav-group">Overview</span>
+    <button data-panel="diagnostics" class="active">System Diagnostics<small>health, providers, logs</small></button>
+    <span class="nav-group">Pipeline</span>
+    <button data-panel="capture">Capture Playground<small>add reels by URL</small></button>
+    <button data-panel="queue">Queue Inspector<small>jobs, leases, retries</small></button>
+    <button data-panel="processing">Processing Lab<small>run tasks, timings, cost</small></button>
+    <span class="nav-group">Knowledge Library</span>
+    <button data-panel="evidence">Evidence Inspector<small>sources, segments, runs</small></button>
+    <button data-panel="review">Knowledge Review<small>accept, edit, reject</small></button>
+    <button data-panel="search">Search Workbench<small>query, explain, gate</small></button>
     <span class="nav-sep" aria-hidden="true"></span>
-    <button data-panel="setup">Settings: Setup wizard</button>
+    <span class="nav-group">Settings</span>
+    <button data-panel="setup">Setup wizard<small>storage, providers, keys</small></button>
   </nav>
   <main>
-    <p id="status" class="status" role="status"></p>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
     <div id="setup-banner" class="hint" hidden></div>
     <section id="panel-queue" class="panel" hidden>
       <div class="panel-head">
@@ -348,7 +353,9 @@
         <select id="loglevel" aria-label="Minimum log level">
           <option>DEBUG</option><option selected>INFO</option><option>WARNING</option><option>ERROR</option>
         </select>
+        <input id="logfilter" type="search" placeholder="Filter lines" aria-label="Filter log lines" spellcheck="false">
         <span class="muted" id="logmeta"></span>
+        <button type="button" id="logcopy">Copy</button>
       </div>
       <pre id="logs" class="logs"></pre>
     </section>
