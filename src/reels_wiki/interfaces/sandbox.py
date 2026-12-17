@@ -39,7 +39,7 @@ def prepare_sandbox(path: Path | str) -> Path:
 
 
 def sandbox_config(root: Path, *, fixtures_path: Path | None = None) -> Config:
-    """Library-only config with every Studio-relevant feature on and mock mode enabled."""
+    """Library-only config with every Studio-relevant feature on, mock mode enabled and the write API on."""
     cfg = Config.model_validate({
         "vault_path": str(root),
         "library_path": str(root),
@@ -50,6 +50,7 @@ def sandbox_config(root: Path, *, fixtures_path: Path | None = None) -> Config:
         "extraction": {"timed_segments": True},
         "synthesis": {"contract": "knowledge"},
         "mock": {"enabled": True, "fixtures_path": str(fixtures_path) if fixtures_path else None},
+        "http": {"write_api": True},  # a sandbox is disposable, so the Studio write routes are on
     })
     cfg._vault_configured = False
     return cfg

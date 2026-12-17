@@ -1,0 +1,28 @@
+meta {
+  name: v1 Requeue unknown job
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{baseUrl}}/v1/queue/jobs/UNKNOWNJOB0/requeue
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "expected_epoch": 0
+  }
+}
+
+tests {
+  test("refuses: 404 for an unknown job, or 403 when the write API is off", function () {
+    expect([403, 404]).to.include(res.getStatus());
+    expect(res.getBody().api_version).to.equal(1);
+  });
+}

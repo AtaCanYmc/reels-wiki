@@ -25,8 +25,8 @@
     <button data-panel="diagnostics" class="active">System Diagnostics</button>
     <button data-panel="queue">Queue Inspector</button>
     <button data-panel="evidence">Evidence Inspector</button>
-    <button disabled title="Arrives in a later Studio PR">Capture Playground</button>
-    <button disabled title="Arrives in a later Studio PR">Processing Lab</button>
+    <button data-panel="capture">Capture Playground</button>
+    <button data-panel="processing">Processing Lab</button>
     <button disabled title="Arrives in a later Studio PR">Knowledge Review</button>
     <button disabled title="Arrives in a later Studio PR">Search Workbench</button>
   </nav>
@@ -45,8 +45,54 @@
       <div id="q-detail" hidden>
         <h3 id="q-detail-title"></h3>
         <div id="q-detail-card" class="cards"></div>
+        <form id="q-requeue" class="row" hidden autocomplete="off">
+          <button type="submit" data-write>Requeue</button>
+          <label class="inline"><input type="checkbox" id="q-reset"> Reset attempts</label>
+          <span class="muted" id="q-requeue-note"></span>
+        </form>
         <h3>Events</h3>
         <div id="q-events"></div>
+      </div>
+    </section>
+    <section id="panel-capture" class="panel" hidden>
+      <div class="panel-head"><h2>Capture Playground</h2></div>
+      <p class="hint" data-write-off hidden>The write API is off (<span class="mono">http.write_api: false</span>), so only the dry-run check works. Set it to true in config.yaml, or start <span class="mono">reels-sync studio --mock</span> for a sandbox.</p>
+      <p class="muted">Paste an Instagram Reel, YouTube Short or TikTok URL. "Check" tells you what enqueueing would do and writes nothing; "Enqueue" adds it to the queue (a known URL is reported, never re-queued).</p>
+      <form id="c-form" class="row" autocomplete="off">
+        <input id="c-url" type="url" placeholder="https://www.instagram.com/reel/..." spellcheck="false" required>
+        <button type="submit" id="c-check">Check (dry run)</button>
+        <button type="button" id="c-enqueue" data-write>Enqueue</button>
+      </form>
+      <div id="c-result"></div>
+      <h3>This session</h3>
+      <div id="c-history" class="muted">Nothing captured yet.</div>
+    </section>
+    <section id="panel-processing" class="panel" hidden>
+      <div class="panel-head"><h2>Processing Lab</h2><button id="p-refresh">Refresh</button></div>
+      <p class="hint" data-write-off hidden>The write API is off (<span class="mono">http.write_api: false</span>), so tasks cannot be started from here.</p>
+      <p class="muted">Runs process and reprocess in the background, one task at a time, and shows each item's result as it arrives. The task list lives in server memory and is cleared on restart.</p>
+      <div class="split">
+        <form id="p-process" class="box" autocomplete="off">
+          <h3>Process the queue</h3>
+          <label class="inline">Limit <input id="p-limit" type="number" min="0" placeholder="all" class="narrow"></label>
+          <label class="inline"><input type="checkbox" id="p-retry"> Include failed jobs</label>
+          <label class="inline"><input type="checkbox" id="p-force"> Re-extract (download again)</label>
+          <button type="submit" data-write>Start processing</button>
+        </form>
+        <form id="p-reprocess" class="box" autocomplete="off">
+          <h3>Reprocess stored artifacts</h3>
+          <label class="inline">Shortcode <input id="p-sc" type="text" spellcheck="false"></label>
+          <label class="inline"><input type="checkbox" id="p-all"> All stored artifacts</label>
+          <button type="submit" data-write>Start reprocessing</button>
+        </form>
+      </div>
+      <h3>Tasks</h3>
+      <div id="p-tasks" class="muted">No tasks yet.</div>
+      <div id="p-task" hidden>
+        <h3 id="p-task-title"></h3>
+        <div id="p-task-card" class="cards"></div>
+        <h3>Progress</h3>
+        <div id="p-events"></div>
       </div>
     </section>
     <section id="panel-evidence" class="panel" hidden>

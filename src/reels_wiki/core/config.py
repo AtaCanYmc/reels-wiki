@@ -92,6 +92,14 @@ class LibraryConfig(BaseModel):
     enabled: bool = False
 
 
+class HttpConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Studio S4: the /v1 write routes (capture, background tasks, requeue) are off unless this is true. They also
+    # need the API token and refuse any non-loopback Origin, so a browser extension cannot call them.
+    write_api: bool = False
+
+
 class McpConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -135,6 +143,7 @@ class Config(BaseModel):
     queue: QueueConfig = Field(default_factory=lambda: QueueConfig())
     artifacts: ArtifactsConfig = Field(default_factory=lambda: ArtifactsConfig())
     library: LibraryConfig = Field(default_factory=lambda: LibraryConfig())
+    http: HttpConfig = Field(default_factory=lambda: HttpConfig())
     mcp: McpConfig = Field(default_factory=lambda: McpConfig())
     mock: MockConfig = Field(default_factory=lambda: MockConfig())
 

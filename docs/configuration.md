@@ -85,6 +85,12 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `enable_backlinks` | `false` | When `true`, append reciprocal `- [[source_slug|source_title]]` links into related existing notes |
 | `http_access_logs` | `true` | Emit `reels_wiki.http` INFO access logs for incoming requests in `reels-sync serve` |
 
+## HTTP Write API (`http:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `write_api` | `false` | Opt-in. Enables the Developer Studio write routes (`POST /v1/captures`, `POST /v1/tasks`, `POST /v1/queue/jobs/<shortcode>/requeue`). They also need the API token and refuse any non-loopback `Origin`. The v0 routes (`/ingest`, `/process`, ...) are not affected. See [Developer Studio](studio.md#write-routes) |
+
 ## Queue Execution (`queue:`)
 
 | Key | Default | Description |

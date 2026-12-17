@@ -52,6 +52,9 @@ mock:
   enabled: false             # offline development mode: fixture extraction + mock provider, no paid calls
   # fixtures_path: ~/reels-fixtures   # optional <shortcode>.json artifacts that override the bundled fixtures
 
+http:
+  write_api: false           # true enables the Studio write routes (capture, background tasks, requeue); loopback origins only
+
 mcp:
   write_tools: false         # true adds enqueue/import/process/reprocess MCP tools
 

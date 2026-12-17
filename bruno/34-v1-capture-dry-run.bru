@@ -1,0 +1,35 @@
+meta {
+  name: v1 Capture dry run
+  type: http
+  seq: 34
+}
+
+post {
+  url: {{baseUrl}}/v1/captures
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "url": "https://www.instagram.com/reel/DAbCdEfGhIj/",
+    "dry_run": true
+  }
+}
+
+tests {
+  // 403 when http.write_api is false (the default); with it on, a dry run reports the outcome and writes nothing.
+  test("reports what enqueueing would do, or 403 when the write API is off", function () {
+    const status = res.getStatus();
+    expect([200, 403]).to.include(status);
+    expect(res.getBody().api_version).to.equal(1);
+    if (status === 200) {
+      expect(res.getBody().dry_run).to.equal(true);
+      expect(["enqueued", "duplicate"]).to.include(res.getBody().result);
+    }
+  });
+}
