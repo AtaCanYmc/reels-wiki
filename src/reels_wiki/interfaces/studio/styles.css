@@ -85,3 +85,4 @@ textarea { font: inherit; padding: 5px 9px; border: 1px solid var(--line); borde
 .compare > div { padding: 6px 10px; border-bottom: 1px solid var(--line); word-break: break-word; }
 .compare .h { color: var(--muted); font-weight: 600; }
 .compare .changed { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.box.sandbox { border-color: var(--warn); margin-top: 12px; }

@@ -228,6 +228,7 @@ async function loadJob(shortcode) {
     $('q-requeue').dataset.epoch = String(job.lease_epoch ?? 0);
     $('q-requeue-note').textContent = requeueable
       ? 'Back to pending at lease epoch ' + (job.lease_epoch ?? 0) + '; attempts stay at ' + job.attempts + ' unless reset.' : '';
+    renderSandbox(job);
     $('q-events').replaceChildren(table(['#', 'Time', 'Event', 'Status', 'Detail'],
       ev.events.map((e) => [e.id, e.created_at, e.event_type, e.status, e.detail || ''])));
   } catch (err) {
@@ -682,9 +683,37 @@ async function loadRun(runId) {
   } catch (err) { setStatus(err.message, true); }
 }
 
+let sandboxTools = false;
 async function loadQueuePanel() {
-  try { applyWriteApi((await api('/v1/tasks')).write_api); } catch { /* loadQueue reports auth errors */ }
+  try {
+    const t = await api('/v1/tasks');
+    applyWriteApi(t.write_api);
+    sandboxTools = Boolean(t.sandbox_tools);
+  } catch { /* loadQueue reports auth errors */ }
   return loadQueue();
+}
+
+// ------------------------------------------------------------------ Sandbox fault and lease injection (S7)
+async function renderSandbox(job) {
+  $('q-sandbox').hidden = !sandboxTools;
+  if (!sandboxTools) return;
+  $('q-expire').disabled = !writeApi || job.status !== 'processing' || !job.lease_token_fp;
+  $('q-retry-now').disabled = !writeApi || job.status !== 'pending' || !(job.retry_in_seconds > 0);
+  try {
+    const f = await api('/v1/sandbox/faults');
+    const mine = f.faults[job.shortcode] || [];
+    const others = Object.keys(f.faults).filter((k) => k !== job.shortcode).length;
+    $('q-faults').textContent = (mine.length ? 'Scripted for this job: ' + mine.map((e) => e.outcome + (e.delay_ms ? ' ' + e.delay_ms + ' ms' : '')).join(', ')
+      : 'Nothing scripted for this job.') + (others ? ' ' + others + ' other job(s) have scripted faults.' : '');
+  } catch (err) { $('q-faults').textContent = err.message; }
+}
+
+async function sandboxPost(path, payload, done) {
+  const sc = $('q-requeue').dataset.shortcode;
+  let message = done; let failed = false;
+  try { await api(path, payload); } catch (err) { message = err.message; failed = true; }
+  await Promise.all([loadJob(sc), loadQueue()]);
+  setStatus(message, failed);
 }
 const PANELS = { diagnostics: loadDiagnostics, queue: loadQueuePanel, evidence: loadSources, capture: loadCapture, processing: loadTasks, review: loadReview, search: loadSearchPanel };
 let currentPanel = 'diagnostics';
@@ -714,6 +743,23 @@ function init() {
   $('q-prev').addEventListener('click', () => { queueState.offset = Math.max(0, queueState.offset - PAGE); loadQueue(); });
   $('q-next').addEventListener('click', () => { queueState.offset += PAGE; loadQueue(); });
   $('q-requeue').addEventListener('submit', requeueJob);
+  $('q-fault').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const sc = $('q-requeue').dataset.shortcode;
+    const outcome = $('q-fault-outcome').value;
+    const payload = { shortcode: sc, outcome, times: Number($('q-fault-times').value || 1) };
+    if (outcome === 'slow') payload.delay_ms = Number($('q-fault-delay').value || 0);
+    sandboxPost('/v1/sandbox/faults', payload, 'Scripted ' + outcome + ' for ' + sc + '.');
+  });
+  $('q-fault-clear').addEventListener('click', () => sandboxPost('/v1/sandbox/faults', { clear: true }, 'Scripted faults cleared.'));
+  $('q-expire').addEventListener('click', () => {
+    const sc = $('q-requeue').dataset.shortcode;
+    sandboxPost('/v1/sandbox/leases/' + encodeURIComponent(sc) + '/expire', {}, 'Lease of ' + sc + ' expired; the worker will lose its next write.');
+  });
+  $('q-retry-now').addEventListener('click', () => {
+    const sc = $('q-requeue').dataset.shortcode;
+    sandboxPost('/v1/sandbox/jobs/' + encodeURIComponent(sc) + '/retry-now', {}, 'Retry of ' + sc + ' is due now.');
+  });
   $('c-form').addEventListener('submit', (ev) => { ev.preventDefault(); doCapture(true); });
   $('c-enqueue').addEventListener('click', () => doCapture(false));
   $('p-refresh').addEventListener('click', loadTasks);

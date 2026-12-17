@@ -75,6 +75,16 @@ Runs the library's lexical search (FTS5, the same as `reels-sync library search`
 
 "Run gate" runs the frozen retrieval gate (the same code as `make retrieval-gate`, now in `reels_wiki.library.evaluation`) on a temporary index of the bundled corpus and compares the lexical metrics, overall and per language, with the stored baseline. It never reads or writes your library. Vector search is on hold (LB-5, D5, D6), so its column is shown as unavailable rather than wired to the vault-note embeddings, which index different documents.
 
+### Sandbox fault and lease injection
+
+In a mock sandbox (`reels-sync studio --mock --sandbox ...`), the Queue Inspector's job detail gets a sandbox box for reproducing failures on demand:
+
+- **Script** queues outcomes for the job's next extractions: a retryable failure (classified like a timeout, so the job is rescheduled with backoff and dead-lettered at `max_attempts`), a permanent failure (stays `failed`), or a slow extraction of N ms, which holds the lease while the background task runs. Scripts live in the server's memory and are consumed one per extraction.
+- **Make retry due now** moves a waiting job's `next_attempt_at` to now, so the next run picks it up without waiting for the backoff. Attempts and history stay.
+- **Expire lease now** reclaims the job with an injected clock one second past its lease expiry, through the same `reclaim_expired_leases()` that recovers a crashed worker. The job returns to `pending`, its token stops working, and the worker that held it fails its next heartbeat or write with `LeaseLost`, so its result is discarded. Lease timings and the process lock (D12) are not changed.
+
+These routes do not exist (404) unless mock mode is on and the library root carries the `.reels-sandbox` marker, so they can never touch a real library.
+
 ### Evidence Inspector
 
 Lists library sources. For one source it draws its evidence on a time line (one row per modality: caption, subtitle, transcript, OCR, visual) and lists every segment with its times, timing source, frame time and producer. Selecting a segment shows its trace: the source, its captures, every artifact that contains the segment, the run that first produced it, and the items that cite it. The runs table lists the source's processing runs; opening one shows its stages, token counts, duration and cost (when recorded), artifacts, items and validation rejections. Frame images are not stored, so frames show their time and notes only.
@@ -106,6 +116,10 @@ All `/v1` routes need the API token and return `api_version: 1`.
 | `POST /v1/captures {url, dry_run}` | Write. `enqueued`, `duplicate` or `invalid` (400); `dry_run: true` writes nothing |
 | `POST /v1/tasks {kind, ...}` | Write. `kind: process` with `limit`, `retry_failed`, `force`; or `kind: reprocess` with `shortcode` or `all: true`. 202 with the task; 409 while another runs |
 | `POST /v1/library/items/<item_id>/review {action, edits, expected_revision}` | Write. `action` is `accept`, `reject`, `edit` (with `edits`) or `restore`; `expected_updated_at` is accepted instead of `expected_revision`. 200 with the item; 409 with `reason: stale` and the current `revision` |
+| `GET /v1/sandbox/faults` | Sandbox only. Scripted outcomes per shortcode |
+| `POST /v1/sandbox/faults {shortcode, outcome, times, delay_ms}` | Write, sandbox only. `outcome` is `retryable`, `permanent` or `slow` (with `delay_ms`); `times` 1 to 20; `{clear: true}` removes all |
+| `POST /v1/sandbox/leases/<shortcode>/expire` | Write, sandbox only. Reclaims the job's lease with an injected clock; 409 when it holds no lease |
+| `POST /v1/sandbox/jobs/<shortcode>/retry-now` | Write, sandbox only. Makes a scheduled retry due now; 409 when none is waiting |
 | `POST /v1/queue/jobs/<shortcode>/requeue {expected_epoch, reset_attempts}` | Write. 200 with the job; 409 with `reason` `lease_live`, `stale_epoch` or `not_requeueable`; 404 for an unknown job |
 
 ### Write routes
@@ -120,4 +134,5 @@ Write routes are off unless `http.write_api: true` (a `--mock --sandbox` Studio 
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
 - The Studio renders all data as text, never as HTML.
 - Write routes are off by default and refuse every non-loopback origin; a dry-run capture opens the queue read-only.
+- Fault and lease injection exist only in a mock sandbox; outside one their routes answer 404.
 - Mock mode blocks outbound network connections while processing and never writes outside the sandbox folder when `--sandbox` is used.

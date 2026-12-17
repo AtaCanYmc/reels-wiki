@@ -1,0 +1,27 @@
+meta {
+  name: v1 Sandbox faults
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{baseUrl}}/v1/sandbox/faults
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  // The sandbox routes exist only under reels-sync studio --mock --sandbox; against make serve they are 404.
+  test("lists scripted faults in a mock sandbox, or 404 anywhere else", function () {
+    const status = res.getStatus();
+    expect([200, 404]).to.include(status);
+    if (status === 200) {
+      expect(res.getBody().api_version).to.equal(1);
+      expect(res.getBody().outcomes).to.include("retryable");
+    }
+  });
+}

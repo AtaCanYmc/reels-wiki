@@ -14,7 +14,7 @@ import os
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -230,6 +230,7 @@ def system_health(cfg: Config, *, deep: bool = False) -> dict[str, Any]:
             "mock_enabled": cfg.mock.enabled,
             "sandbox": _is_sandbox(cfg.library_root),
             "write_api": cfg.http.write_api,
+            "sandbox_tools": sandbox_enabled(cfg),
         },
         "hints": _settings_hints(cfg),
     }
@@ -497,7 +498,82 @@ def run_retrieval_eval() -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------------------------- sandbox faults (S7)
+class SandboxRefused(RuntimeError):
+    """A sandbox action that cannot apply to the job's current state (HTTP 409)."""
+
+
+def sandbox_enabled(cfg: Config) -> bool:
+    """Fault and lease injection exist only in mock mode over a folder marked by ``studio --mock``."""
+    return bool(cfg.mock.enabled and _is_sandbox(cfg.library_root))
+
+
+def sandbox_faults() -> dict[str, Any]:
+    from ..extractors.fixture import FAULT_OUTCOMES, scripted_faults
+
+    return {"outcomes": list(FAULT_OUTCOMES), "faults": scripted_faults()}
+
+
+def sandbox_script_fault(data: dict[str, Any]) -> dict[str, Any]:
+    """``{shortcode, outcome, times, delay_ms}`` scripts outcomes; ``{clear: true}`` removes all. Raises ``ValueError``."""
+    from ..extractors.fixture import clear_faults, script_fault
+
+    if data.get("clear") is True:
+        clear_faults()
+        return sandbox_faults()
+    sc, outcome = data.get("shortcode"), data.get("outcome")
+    times, delay = data.get("times", 1), data.get("delay_ms", 0)
+    if not isinstance(sc, str) or not isinstance(outcome, str):
+        raise ValueError("send 'shortcode' and 'outcome', or 'clear': true")
+    if isinstance(times, bool) or not isinstance(times, int) or isinstance(delay, bool) or not isinstance(delay, int):
+        raise ValueError("'times' and 'delay_ms' must be integers")
+    script_fault(sc.strip(), outcome, times=times, delay_ms=delay)
+    return sandbox_faults()
+
+
+def _plus_seconds(iso: str, seconds: int) -> str:
+    return (datetime.fromisoformat(iso) + timedelta(seconds=seconds)).isoformat()
+
+
+def sandbox_expire_lease(cfg: Config, shortcode: str) -> dict[str, Any] | None:
+    """Simulate the job's lease running out: reclaim with an injected clock one second past its expiry.
+
+    Uses the same ``reclaim_expired_leases(now_iso)`` as a crashed-worker recovery, so the job goes back to
+    ``pending`` (or ``dead_letter`` if exhausted, as on the next run) and the worker's token stops working; its
+    heartbeat and its next write then fail with ``LeaseLost``. Lease timings and the process lock are untouched.
+    """
+    from ..ingestion.queue_manager import QueueManager
+
+    store = SQLiteQueueStore(cfg.library_root)
+    job = store.get_job_view(shortcode)
+    if job is None:
+        return None
+    if job["status"] != "processing" or not job.get("lease_expires_at"):
+        raise SandboxRefused(f"job {shortcode} holds no lease (status {job['status']})")
+    clock = _plus_seconds(str(job["lease_expires_at"]), 1)
+    reclaimed = QueueManager(cfg.library_root).reset_stale_processing(now_iso=clock)
+    after = store.get_job_view(shortcode)
+    if after is None or after["status"] == "processing":
+        raise SandboxRefused(f"the lease of {shortcode} was renewed in the meantime; try again")
+    return {"shortcode": shortcode, "clock": clock, "reclaimed": reclaimed, "job": after}
+
+
+def sandbox_retry_now(cfg: Config, shortcode: str) -> dict[str, Any] | None:
+    store = SQLiteQueueStore(cfg.library_root)
+    if store.get_job_view(shortcode) is None:
+        return None
+    if not store.make_retry_due(shortcode):
+        raise SandboxRefused(f"job {shortcode} is not waiting for a retry")
+    return {"shortcode": shortcode, "job": store.get_job_view(shortcode)}
+
+
 __all__ = [
+    "SandboxRefused",
+    "sandbox_enabled",
+    "sandbox_expire_lease",
+    "sandbox_faults",
+    "sandbox_retry_now",
+    "sandbox_script_fault",
     "EvalBusy",
     "run_retrieval_eval",
     "CAPTURE_SOURCE",
