@@ -2,6 +2,31 @@
 
 For frozen v1 schemas (`config.yaml`, `sources/reels/<shortcode>.json`, `inbox/reels-queue.jsonl`, `reels_wiki.__all__`), deprecation notices, and upgrade/rollback procedures, see [Migration & Backward-Compatibility Policy](docs/migration.md).
 
+## [0.1.6](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.5...v0.1.6) (2026-12-17)
+
+
+### Features
+
+* add dashboard endpoint and HTML for local server interface ([eb29a92](https://github.com/AtaCanYmc/reels-wiki/commit/eb29a92509c48001dd4b02026054f6d674ca203d))
+* add local dashboard, homebrew-tap dispatch, dependabot auto-merge, and doc fixes ([9b6868b](https://github.com/AtaCanYmc/reels-wiki/commit/9b6868bbc74b86a6af73c697d665b5bab476a45c))
+* **benchmarks:** add offline 8-category AI benchmark corpus scaffold and evaluator ([4bc6c06](https://github.com/AtaCanYmc/reels-wiki/commit/4bc6c06a57bdeed06497255b53be82cc648ef512))
+* **extraction:** add Artifact Schema V2, EvidenceSegment contract, multimodal modes, and extractor/provider registries ([6209ea4](https://github.com/AtaCanYmc/reels-wiki/commit/6209ea499e10f88765ff6adfbbe11380cb38e614))
+* **storage:** add SQLite Queue Engine V2 with WAL, worker leases, and lossless JSONL migration ([d64029c](https://github.com/AtaCanYmc/reels-wiki/commit/d64029cdf1b61db7861c2491b6d373b8649677d4))
+
+
+### Bug Fixes
+
+* **ci:** skip POSIX 0o600 chmod assertion on Windows in test_cli_init_creates_config_and_env ([08dfe56](https://github.com/AtaCanYmc/reels-wiki/commit/08dfe56223c97232dfc3623418c63e8eb36d9236))
+* update references from reels-secretary to reels-wiki and enhance documentation ([22573cf](https://github.com/AtaCanYmc/reels-wiki/commit/22573cf1af4ffa52ed9d2924aee44a6e8114cc80))
+
+
+### Documentation
+
+* add AGENTS.md for project overview and command instructions ([47d3547](https://github.com/AtaCanYmc/reels-wiki/commit/47d35478340db38a4a0816e56ec76b6fa4b0037b))
+* add Chrome Web Store link to docs and website ([d7a73f6](https://github.com/AtaCanYmc/reels-wiki/commit/d7a73f6ad326c669387a55dfbbb7daabb6b8db6d))
+* **readme:** redesign 60-second quickstart and mark Sprint 1 backlog complete ([e242851](https://github.com/AtaCanYmc/reels-wiki/commit/e242851e5df652ecf0755387fba07b7357ec3aec))
+* **roadmap:** update product direction, milestone overview, and implementation status ([07606bc](https://github.com/AtaCanYmc/reels-wiki/commit/07606bca77beb7369d7d14cc17647673930fdcca))
+
 ## [0.1.5](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.4...v0.1.5) (2026-11-26)
 
 
