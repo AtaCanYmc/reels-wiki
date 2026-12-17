@@ -54,6 +54,11 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `whisper_provider` | `groq` | Audio transcription backend: `groq` or `local` (`faster-whisper`) |
 | `enable_whisper_fallback` | `true` | Enable audio transcription stage |
 | `enable_vision_fallback` | `true` | Enable frame OCR/vision stage |
+| `min_caption_chars` | `150` | Captions shorter than this trigger audio transcription (`balanced` mode) |
+| `min_transcript_chars` | `40` | Caption and transcript both below their thresholds trigger the vision stage |
+| `vision_frames` | `4` | Number of evenly spaced frames sent to the vision model (1 to 12) |
+| `vision_model` | `gemini-2.5-flash` | Gemini model used for frame vision |
+| `timed_segments` | `false` | Experimental. Keep subtitle cue times, Whisper segment times and per-frame vision notes (with ffmpeg decoder timestamps) as timed evidence instead of flat text. Groq timing and the Gemini frame response are not yet checked against the live APIs |
 
 ## Synthesis Providers (`synthesis:`)
 
@@ -77,6 +82,20 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `enable_backlinks` | `false` | When `true`, append reciprocal `- [[source_slug|source_title]]` links into related existing notes |
 | `http_access_logs` | `true` | Emit `reels_wiki.http` INFO access logs for incoming requests in `reels-sync serve` |
 
+## Queue Execution (`queue:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `fencing` | `false` | Opt-in. Claim each job under a fencing token, renew the lease with a heartbeat, refuse status writes from a worker that lost its lease, and retry transient errors with exponential backoff and jitter before `dead_letter`. The queue schema columns it needs are added on upgrade whether or not this switch is on (an additive migration that first backs the old file up to `sources/.reels_queue.sqlite.bak-v1`). Planned to become the default after one release |
+| `lease_ttl_seconds` | `120` | Lease lifetime (10 to 3600) |
+| `heartbeat_seconds` | `40` | Lease renewal interval; must be at most half of `lease_ttl_seconds` |
+
+## Artifact Format (`artifacts:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `write_version` | `2` | `2` writes the current format, byte-identical to 0.1.5. `3` (opt-in) writes Artifact V3: deterministic `ev_` evidence ids, modality, timing source and a run record, and copies the old file to `sources/reels/.versions/` on the first V3 write. See [Migration Policy](migration.md) |
+
 ## Examples
 
 ### Minimal `config.yaml`
@@ -91,6 +110,18 @@ extraction:
 synthesis:
   provider: groq
 ```
+
+### Capture without a vault
+
+```yaml
+schema_version: 1
+library_path: ~/reels-wiki-library   # queue, artifacts and indexes; no Obsidian vault needed
+
+library:
+  enabled: true                      # experimental: also record sources and evidence in sources/library.sqlite
+```
+
+`ingest`, `import-ig`, `stats`, `doctor`, `library` and the Telegram bot work with this file. Add `vault_path` before running `process` or other note commands.
 
 ### Minimal `.env`
 

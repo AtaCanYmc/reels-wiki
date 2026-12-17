@@ -11,7 +11,7 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | Flag | Description |
 | :--- | :--- |
 | `--config PATH` | Path to `config.yaml` |
-| `--vault PATH` | Override Obsidian vault path |
+| `--vault PATH` | Override the vault path (the Markdown folder that receives notes) |
 | `--json` | Emit machine-readable JSON to stdout (logs go to stderr) |
 | `-v`, `--verbose` | Enable debug logging |
 
@@ -25,6 +25,8 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | `process` | Run waterfall extraction, synthesis, and note writing | `--limit N`, `--dry-run`, `--retry-failed`, `--force`, `--workers N` |
 | `reprocess [shortcode]` | Re-synthesize from `sources/reels/<code>.json` | `--all`, `--dry-run` |
 | `stats` | Show queue counts, artifact count, extraction `stages`, and `llm_usage` token/retry metrics | None |
+| `library import` | Experimental. Backfill the Knowledge Library (`sources/library.sqlite`) from stored artifacts and the queue; safe to rerun. Works without a vault | `--dry-run` |
+| `library doctor` | Experimental. Report where the queue, artifact files and library disagree (artifacts missing or stale in the library, processed jobs without an artifact, library sources without a job); exits non-zero while issues remain open | `--repair` (re-import artifacts that are missing or stale) |
 | `doctor` | Verify Python, `ffmpeg`, cookies, API keys, and vault permissions | None |
 | `init` | Run 4-step wizard (vault/folders, extraction/fallbacks, synthesis/keys, Telegram) and `doctor` | `--env-path PATH`, `--force` |
 | `telegram` | Start long-polling Telegram share capture bot | None |
@@ -33,6 +35,8 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | `digest` | Generate summary note grouping recent vault notes by tag | `--days N`, `--tag TAG`, `--dry-run` |
 | `search <query>` | Search vault notes via hybrid keyword + local embeddings (`sources/.embeddings.sqlite`) | `--limit N`, `--backend`, `--reindex` |
 | `review` | Interactively promote, retag, or archive `status: inbox` vault notes | `--limit N` |
+
+Commands that only touch the capture queue and library (`ingest`, `import-ig`, `stats`, `doctor`, `telegram`, `library`) run with only `library_path` configured. Note commands (`process`, `reprocess`, `search`, `digest`, `review`) need `vault_path`. See [Configuration](configuration.md#library-path-library_path).
 
 ### Output Modes
 
@@ -78,6 +82,11 @@ reels-sync digest --days 30 --tag ai-agents
 
 # Interactively curate inbox notes (promote to evergreen, retag, or archive)
 reels-sync review --limit 10
+
+# Backfill the experimental Knowledge Library and check it against the queue
+reels-sync library import --dry-run
+reels-sync library import
+reels-sync --json library doctor --repair
 
 # Search vault notes via keyword or local Ollama/fastembed index
 reels-sync search "ffmpeg framing" --backend ollama

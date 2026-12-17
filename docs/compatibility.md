@@ -20,7 +20,7 @@ The clients never import Python code. They depend only on the local HTTP API ser
 | :--- | :--- | :--- |
 | Local HTTP API | Unversioned (treated as API v0) | Extension: `GET /health`, `GET /stats`, `GET /search`, `POST /ingest`, `POST /process`. Obsidian plugin: `GET /health`, `GET /stats`, `POST /ingest`, `POST /reprocess`, `POST /digest` |
 | Authentication | `Authorization: Bearer <token>` on every endpoint except `/health` | Extension, Obsidian plugin |
-| Artifact schema | v1 stable; v2 experimental | Python package only; not exposed to clients |
+| Artifact schema | v1 stable; v2 experimental; v3 opt-in (`artifacts.write_version: 3`) | Python package only; not exposed to clients |
 
 ## Compatibility rules
 

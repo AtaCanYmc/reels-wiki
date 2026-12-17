@@ -63,7 +63,7 @@ Your personal notes outside the generated markers are never overwritten on repro
 
 ### Local-First vs. Offline
 
-- **Local-first**: Your SQLite queue (`sources/.reels_queue.sqlite`), extracted JSON artifacts, search index, and Obsidian Markdown vault stay on your device. No hosted backend is used.
+- **Local-first**: Your SQLite queue (`sources/.reels_queue.sqlite`), extracted JSON artifacts, search index, and Markdown notes stay on your device. No hosted backend is used.
 - **Offline**: Reprocessing stored artifacts (`reels-sync reprocess`), local transcription (`faster-whisper`), and local LLM synthesis (`ollama`) run completely offline. Fetching new social media URLs requires network access.
 
 ## Demo
@@ -251,6 +251,18 @@ reels-sync review --limit 10
 
 See [Search, Curation & Digests](docs/search-and-curation.md) for backlinks, folder prompt profiles, and worker concurrency details.
 
+### 8. Knowledge Library (experimental)
+
+With `library.enabled: true`, each processed source is also recorded in a local SQLite database (`sources/library.sqlite`: sources, captures, artifacts and evidence). It is off by default and does not need a vault. Backfill it from existing artifacts and check it against the queue:
+
+```bash
+reels-sync library import --dry-run
+reels-sync library import
+reels-sync library doctor --repair
+```
+
+The library is derived data: a library write failure is logged as a warning and never fails a job. Search and knowledge items are not available yet. See [Configuration](docs/configuration.md#knowledge-library-database-libraryenabled).
+
 ### Telegram Capture Bot
 
 1. Create a bot via `@BotFather` and retrieve your numeric chat ID via `@userinfobot`.
@@ -296,6 +308,8 @@ process_queue(cfg, limit=3)
 
 ![reels-wiki Core Pipeline Architecture](assets/architecture-diagram.svg)
 
+The package has four layers with dependencies pointing one way: **capture** (ingestion and the SQLite queue), **processing** (metadata, transcription, frame vision, evidence and synthesis), **knowledge** (the experimental library database) and **integration** (Markdown and Obsidian notes, CLI, HTTP API, MCP, Telegram, browser extension, Obsidian plugin). Obsidian is one integration, not a requirement. A CI test enforces the boundaries; see the [Architecture Guide](docs/architecture.md#layers).
+
 ### Step 1: URL normalization and deduplication
 
 Every incoming URL variant (`/reel/`, `/reels/`, `/p/`, `/tv/`, optional `/<user>/`, and tracking query parameters) is reduced to its 11-character shortcode and normalized to `https://www.instagram.com/reel/<shortcode>/`.
@@ -307,6 +321,8 @@ Every incoming URL variant (`/reel/`, `/reels/`, `/p/`, `/tv/`, optional `/<user
 1. **Metadata**: Calls `yt_dlp` Python API with `extract_info(download=False)` to retrieve the caption, creator, duration, upload date, and subtitles.
 2. **Audio transcription**: Runs only when the caption is shorter than `min_caption_chars` (default `150`) and no usable subtitles exist. Audio is downloaded to a temporary directory and transcribed with Groq `whisper-large-v3-turbo` or local `faster-whisper`.
 3. **Frame OCR**: Runs only when both caption and transcript fall below `min_caption_chars` and `min_transcript_chars` (default `40`). `vision_frames` (default `4`) evenly spaced frames are extracted via `ffmpeg` and read with `gemini-2.5-flash`.
+
+With `extraction.timed_segments: true` (experimental, off by default), subtitle cue times, Whisper segment times and per-frame vision notes with ffmpeg decoder timestamps are kept as timed evidence segments. With `artifacts.write_version: 3` (opt-in), artifacts are written as Artifact V3 with deterministic evidence ids and a run record; the previous file is kept under `sources/reels/.versions/`. Subtitle and image URLs from remote metadata are only fetched from public internet addresses.
 
 Failures in any stage are recorded in the artifact `warnings` list instead of aborting the pipeline. Reels with zero extracted text are marked `skipped` without spending an LLM synthesis call. Extracted payloads are stored in `sources/reels/<shortcode>.json`. No media files are saved inside the vault.
 
@@ -356,12 +372,15 @@ reels-wiki/
 ├── docs/
 │   ├── README.md
 │   ├── architecture.md
+│   ├── adr/
 │   ├── cli-and-mcp.md
+│   ├── compatibility.md
 │   ├── configuration.md
 │   ├── deployment.md
 │   ├── example-walkthrough.md
 │   ├── migration.md
 │   ├── providers.md
+│   ├── release-capabilities.md
 │   ├── saved-posts-workflow.md
 │   ├── search-and-curation.md
 │   ├── shortcuts-and-extension.md
@@ -370,39 +389,17 @@ reels-wiki/
 │   └── troubleshooting.md
 ├── src/
 │   └── reels_wiki/
-│       ├── __init__.py
-│       ├── core/
-│       │   ├── __init__.py
-│       │   ├── config.py
-│       │   ├── models.py
-│       │   └── utils.py
-│       ├── ingestion/
-│       │   ├── __init__.py
-│       │   ├── ig_export.py
-│       │   └── queue_manager.py
-│       ├── interfaces/
-│       │   ├── __init__.py
-│       │   ├── cli.py
-│       │   ├── cli_ui.py
-│       │   ├── http_server.py
-│       │   ├── mcp_server.py
-│       │   └── telegram_bot.py
-│       ├── pipeline/
-│       │   ├── __init__.py
-│       │   ├── extractor.py
-│       │   ├── runner.py
-│       │   └── synthesizer.py
-│       ├── prompts/
-│       │   ├── __init__.py
-│       │   ├── synthesis_system.j2
-│       │   ├── synthesis_user.j2
-│       │   └── vision_ocr.j2
-│       └── vault/
-│           ├── __init__.py
-│           ├── context.py
-│           ├── digest.py
-│           ├── search.py
-│           └── writer.py
+│       ├── core/            # shared kernel: config, models, Artifact V3, egress guard
+│       ├── ingestion/       # capture: URL normalization, Instagram export import, queue manager
+│       ├── storage/         # capture: SQLite queue (leases, dead letter, event log)
+│       ├── extractors/      # processing: extractor registry
+│       ├── providers/       # processing: provider registry
+│       ├── knowledge/       # processing: evidence parsing and fusion
+│       ├── prompts/         # processing: Jinja2 prompt templates
+│       ├── pipeline/        # extractor, synthesizer, runner, leases, library sync
+│       ├── library/         # knowledge: library database and SQL migrations (experimental)
+│       ├── vault/           # integration: Markdown notes, digest, search
+│       └── interfaces/      # integration: CLI, HTTP server, MCP server, Telegram bot
 ├── extension/
 │   ├── icons/
 │   ├── store-assets/
@@ -465,6 +462,7 @@ Tests run offline via `make test` (`pytest`) without making network or LLM API c
 - [Search, Curation & Digests](docs/search-and-curation.md)
 - [Configuration Reference](docs/configuration.md)
 - [Migration Policy](docs/migration.md)
+- [Component Versions and Compatibility](docs/compatibility.md)
 - [Release Capability Manifest](docs/release-capabilities.md)
 - [ADR-001: SQLite Queue V2](docs/adr/adr-001-sqlite-queue-v2.md)
 - [ADR-002: Artifact Schema V2](docs/adr/adr-002-artifact-schema-v2.md)
