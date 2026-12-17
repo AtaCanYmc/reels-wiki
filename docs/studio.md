@@ -1,0 +1,46 @@
+[Back to Documentation](README.md)
+
+# Developer Studio
+
+The Developer Studio is a local, developer-facing page for operating and inspecting `reels-wiki` during development. It is served by the same HTTP server as the ingest routes and the `/v1` read API, and it reads the same queue and library databases. It keeps no data of its own.
+
+The Studio is built in small steps. This page lists what is available now.
+
+## Start it
+
+```bash
+reels-sync serve            # or: make serve
+```
+
+Open `http://127.0.0.1:8765/studio` and paste the API token that `serve` prints (or the value of `REELS_WIKI_HTTP_TOKEN`). The token is kept in the browser tab's `sessionStorage` only and is sent as a bearer header.
+
+## Panels
+
+| Panel | Status | Routes |
+| :--- | :--- | :--- |
+| System Diagnostics | Available | `/v1/system/*` |
+| Queue Inspector, Evidence Inspector, Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
+
+### System Diagnostics
+
+Shows doctor checks (Python, ffmpeg, cookies, API key presence, vault), the queue and library databases (schema version, integrity, job counts, foreign-key problems, row counts), configuration hints that explain empty panels, provider readiness, storage sizes, the effective config and a live log tail. The "Reconcile" option adds the `library doctor` report; it never repairs.
+
+## Routes
+
+All routes need the API token and return `api_version: 1`.
+
+| Route | Returns |
+| :--- | :--- |
+| `GET /studio` | The Studio page (no token needed; it holds no data) |
+| `GET /v1/system/health?deep=0\|1` | Doctor checks, queue and library database health, configuration hints; `deep=1` adds the reconcile report |
+| `GET /v1/system/config` | Effective configuration; each secret appears only as `{"set": true\|false}` |
+| `GET /v1/system/providers` | Synthesis, transcription and vision providers with role, model, key presence and readiness, and whether paid calls are possible |
+| `GET /v1/system/storage` | Sizes of the queue and library databases (with WAL and backups), artifacts, artifact backups and the queue log |
+| `GET /v1/system/logs?since=&level=&limit=` | Recent `reels_wiki` log records from an in-memory buffer of 1,000, redacted |
+
+## Safety
+
+- Diagnostics open both databases read-only, so they never create a database or run a migration.
+- Secrets never leave the server: API keys, the Telegram token and chat id, and the HTTP token are reported as set or not set, and every string in a response passes through secret redaction.
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
+- The Studio renders all data as text, never as HTML.
