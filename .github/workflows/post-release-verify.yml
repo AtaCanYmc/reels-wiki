@@ -1,0 +1,85 @@
+name: Post-release verify
+
+# Installs a published reels-wiki version from PyPI into clean runners and smoke-tests it.
+# Called by release-please.yml after publishing; can also be run by hand for any version.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Published reels-wiki version to verify (e.g. 0.1.6)"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published reels-wiki version to verify (e.g. 0.1.6)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.10", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install reels-wiki==${{ inputs.version }} from PyPI (retry while the index propagates)
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python -m venv rw-venv
+          if [ -x rw-venv/Scripts/python.exe ]; then PY=rw-venv/Scripts/python.exe; else PY=rw-venv/bin/python; fi
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -m pip install --upgrade pip
+          for attempt in 1 2 3 4 5 6; do
+            if "$PY" -m pip install --no-cache-dir "reels-wiki==${VERSION}"; then exit 0; fi
+            echo "Attempt ${attempt} failed; waiting for PyPI propagation."
+            sleep $((attempt * 20))
+          done
+          echo "::error::reels-wiki==${VERSION} could not be installed from PyPI."
+          exit 1
+
+      - name: Version matches
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          "$PY" -c "import os, reels_wiki; v = reels_wiki.__version__; assert v == os.environ['VERSION'], v; print('version', v)"
+
+      - name: CLI and offline demo
+        run: |
+          "$PY" -m reels_wiki.interfaces.cli --help > /dev/null
+          VAULT="$RUNNER_TEMP/rw-verify-vault"
+          OUT="$("$PY" -m reels_wiki.interfaces.cli --json demo --vault "$VAULT")"
+          echo "$OUT"
+          "$PY" -c "import json, sys; d = json.loads(sys.argv[1]); assert d['status'] == 'processed', d" "$OUT"
+
+      - name: Missing optional extras fail with an actionable message
+        run: |
+          "$PY" - <<'PY'
+          import pathlib, tempfile
+          from reels_wiki.core.config import Config
+          from reels_wiki.interfaces.mcp_server import create_mcp_server
+          vault = pathlib.Path(tempfile.mkdtemp(prefix="rw-extra-"))
+          try:
+              create_mcp_server(Config(vault_path=vault))
+          except RuntimeError as exc:
+              assert "reels-wiki[mcp]" in str(exc), exc
+              print("Missing-extra guard OK:", exc)
+          else:
+              raise SystemExit("Expected a missing-extra error for reels-wiki[mcp]")
+          PY

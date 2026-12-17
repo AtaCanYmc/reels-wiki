@@ -49,7 +49,7 @@ Optional: install `.[dev,local]` if you want offline transcription via `faster-w
 cp config.example.yaml config.yaml
 ```
 
-2. Set `vault_path` to your Obsidian LLM Wiki root directory.
+2. Set `vault_path` to the Markdown folder that should receive notes (an existing Obsidian vault works as-is).
 3. Configure one Instagram session source under `extraction:`:
    - `cookies_from_browser: chrome` (or `firefox`, `"chrome:Profile 1"`)
    - `cookies_file: ~/cookies.txt` (Netscape export format)

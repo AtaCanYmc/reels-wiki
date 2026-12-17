@@ -106,4 +106,4 @@ Execution stays split into three safe phases under a single vault `FileLock`:
 
 1. **Extraction (serial)**: honors `delay_seconds` per host between `yt-dlp` downloads.
 2. **Synthesis (concurrent)**: runs LLM synthesis across up to `--workers` threads using thread-local usage tracking.
-3. **Vault writes (serial)**: commits notes, `_index.md`, `_log.md`, and `inbox/reels-queue.jsonl` sequentially on the main thread with zero write races.
+3. **Vault writes (serial)**: commits notes, `_index.md`, `_log.md`, and queue state (`sources/.reels_queue.sqlite`) sequentially on the main thread with zero write races.

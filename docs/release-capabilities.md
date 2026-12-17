@@ -2,27 +2,55 @@
 
 # Release Capability Manifest
 
-This manifest separates capabilities currently **published on PyPI (`0.1.5`)** from capabilities **merged on `main`** (queued for the next `release-please` release `0.1.6`) and **planned milestones** (`M4` through `M7`).
+Every capability carries exactly one status level, with the evidence that supports it. A capability merged on `main` is not released until it ships in a published artifact, and it is not verified until its acceptance criteria were met in a clean environment or a recorded fault-injection run.
 
-## Status Matrix
+| Level | Meaning | Evidence required |
+| :--- | :--- | :--- |
+| Implemented | Code merged on `main` | Commit or pull request |
+| Tested | Automated tests cover the behavior and pass on the full CI matrix | Test files and a green CI run |
+| Verified | Acceptance criteria met in a clean environment or fault-injection run | Linked workflow run or recorded result |
+| Released | Shipped in a published artifact (PyPI, Chrome Web Store, Obsidian release) | Release tag and post-release verification run |
 
-| Capability | Published (`0.1.5`) | On `main` (Next Release) | Planned (`M4`..`M7`) |
+Published Python package: **0.1.5** (PyPI). Next Python release: **0.1.6** (release-please). The browser extension and Obsidian plugin are versioned independently; see [Component Versions and Compatibility](compatibility.md).
+
+## Python package
+
+| Capability | Status | Evidence | Notes |
 | :--- | :--- | :--- | :--- |
-| Instagram Reels/posts, YouTube Shorts, TikTok ingestion | Yes | Yes | - |
-| 3-stage extraction (`yt-dlp`, Whisper, Gemini Vision) | Yes | Yes | - |
-| CLI, Python SDK, MCP server, Telegram bot, HTTP server, Obsidian plugin, Browser extension | Yes | Yes | - |
-| Local semantic search (`sources/.embeddings.sqlite`), review TUI, digests | Yes | Yes | - |
-| Optional provider extras (`[groq]`, `[gemini]`, `[local]`, `[semantic]`, `[mcp]`, `[all]`) | No | Yes | - |
-| Zero-credential offline demo (`reels-sync demo`) | No | Yes | - |
-| Default-on loopback HTTP auth, Host/Origin allowlist, secret redaction | No | Yes | - |
-| Unified `process` / `reprocess` vault lock | No | Yes | - |
-| Vault user-content preservation (`<!-- reels-wiki:generated:start/end -->`) | No | Yes | - |
-| Embedding cache invalidation (`content_hash` + `embed_model`) + FTS5 hybrid search | No | Yes | - |
-| SQLite Queue Engine V2 (`sources/.reels_queue.sqlite`, WAL, leases, dead-letter, JSONL export) | No | Yes | - |
-| Artifact Schema V2, timestamped `EvidenceSegment`, multimodal extraction modes (`fast`/`balanced`/`deep`/`offline`/`custom`) | No | Yes | - |
-| `BaseExtractor` / `BaseProvider` registries & `LocalMediaExtractor` | No | Yes | - |
-| Offline 8-category AI benchmark corpus (`benchmarks/`) | No | Yes | - |
-| Multi-note `KnowledgeSynthesis` V2, `KnowledgeValidator`, Concept Intelligence Engine | No | No | M4 |
-| `reels-wiki Studio` dashboard (SSE), `reels-sync watch`, multi-vault `--profile` | No | No | M5 |
-| Ask Your Reels (Hybrid RAG with citations), flashcards, Anki export | No | No | M6 |
-| Obsidian Community Store submission, Python plugin entry points, graph export | No | No | M7 |
+| Instagram Reels/posts, YouTube Shorts, TikTok ingestion and deduplication | Released (0.1.5) | `tests/test_queue_manager.py`, `tests/test_ig_export.py` | |
+| 3-stage extraction (`yt-dlp` metadata, Whisper, Gemini Vision OCR) | Released (0.1.5) | `tests/test_extractor.py` | |
+| CLI, Python SDK, MCP server, Telegram bot, HTTP server | Released (0.1.5) | `tests/test_cli.py`, `tests/test_mcp_server.py`, `tests/test_telegram_bot.py`, `tests/test_http_server.py` | |
+| Local semantic search, review TUI, digests | Released (0.1.5) | `tests/test_search.py`, `tests/test_writer.py` | |
+| Optional provider extras with actionable missing-extra errors | Tested | `tests/test_missing_extras.py`, CI `package-smoke` | Ships in 0.1.6 |
+| Zero-credential offline demo (`reels-sync demo`) | Tested | CI smoke step, `package-smoke` | Ships in 0.1.6 |
+| Default-on loopback HTTP auth, Host/Origin allowlist, body limit, secret redaction | Tested | `tests/test_http_security.py` | Threat model pending (M2) |
+| Shared `process` / `reprocess` vault lock | Tested | `tests/test_e2e_concurrency.py` | |
+| User-content preservation outside generated markers | Tested | `tests/test_e2e_vault_safety.py` | |
+| Embedding cache invalidation and FTS5 hybrid search | Tested | `tests/test_e2e_search_cache.py` | |
+| SQLite Queue Engine V2 (WAL, dead-letter, event log, JSONL migration) | Tested | `tests/test_e2e_sqlite_queue.py` | |
+| Crash recovery of stuck `processing` jobs at the next run | Tested | `tests/test_e2e_sqlite_queue.py` | Runs are serialized by a per-vault lock |
+| Worker leases with heartbeat and fencing in the runner | Not implemented | | Store primitives exist; the runner does not claim leases yet (M2) |
+| Artifact Schema V2 and `EvidenceSegment` | Implemented, experimental | `tests/test_e2e_m3_extraction_v2.py` | May change before it is declared stable |
+| Timestamped evidence from subtitles | Implemented for local media only | `tests/test_e2e_m3_extraction_v2.py` | The URL extractor still flattens subtitles (M3) |
+| Extractor and provider registries | Implemented | `tests/test_e2e_m3_extraction_v2.py` | Not yet the runner's execution path (M3) |
+| Offline 8-category benchmark corpus (16 seed cases) | Implemented | `tests/test_e2e_benchmarks.py` | Expansion planned (M4) |
+| Release gate, independent component versions, post-release PyPI verification | Implemented | `tests/test_release_config.py` | Verified after the first release that uses them |
+
+No capability is at the Verified level yet. The 0.1.6 post-release verification run is the first planned evidence for that level.
+
+## Clients
+
+| Component | Status | Notes |
+| :--- | :--- | :--- |
+| Browser extension 0.1.5 | Released (Chrome Web Store) | Talks only to the local HTTP API |
+| Obsidian plugin 0.1.5 | Released (GitHub release asset) | Optional integration; talks only to the local HTTP API |
+
+## Planned
+
+| Capability | Milestone |
+| :--- | :--- |
+| Knowledge Library: source-agnostic knowledge items, entities, relations, search and trace without a vault | Architecture tasks AR-1 to AR-7 |
+| Multi-note knowledge extraction with evidence validation | M4 |
+| Studio dashboard, `reels-sync watch`, multi-vault profiles | M5 |
+| Ask Your Reels (hybrid RAG with citations) | M6 |
+| Obsidian Community Store submission, ecosystem integrations | M7 |

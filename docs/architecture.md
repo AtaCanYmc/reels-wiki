@@ -1,6 +1,6 @@
 # Architecture
 
-`reels-wiki` is a local-first Social Media Knowledge Engine backed by SQLite Queue Engine V2 (`sources/.reels_queue.sqlite`), configurable multimodal extraction (`fast`, `balanced`, `deep`, `offline`, `custom`), LLM synthesis, and an Obsidian Markdown vault.
+`reels-wiki` is a local-first Social Media Knowledge Engine backed by SQLite Queue Engine V2 (`sources/.reels_queue.sqlite`), configurable multimodal extraction (`fast`, `balanced`, `deep`, `offline`, `custom`), LLM synthesis, and a Markdown notes folder. Obsidian is an optional integration: any folder works, and the planned Knowledge Library removes the vault requirement from the core (see [ROADMAP.md](../ROADMAP.md), Product direction and architecture).
 
 ## Data Flow
 

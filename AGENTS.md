@@ -11,7 +11,7 @@
 - Quality order CI uses: `ruff check src tests`, `mypy src/reels_wiki`, `pytest -v --cov=reels_wiki --cov-report=term-missing --cov-fail-under=70`; plus smoke `reels-sync --help`. `make verify` runs `check-docs check-release check-site lint typecheck test-cov`. `make lint`, `make typecheck`.
 - `ruff` line-length 140, target py310; `mypy` python_version 3.10, pydantic plugin, `disallow_untyped_defs=false`. `ffmpeg` on PATH only needed for audio/frame fallbacks.
 - Docs gates: `make check-docs` rejects em-dash in `README.md` + `docs/*.md` and checks README links; `make check-release`; `make check-site` (`node --check`, JSON/XML). `.markdownlint.json`, `.editorconfig` (LF, final newline, 4-space Python, 2-space other, tabs in Makefile).
-- Non-Python: `make check-site`, `make build-extension`, `make build-obsidian-plugin`; `cd bruno && bru run -r --env local`. `extension/` + `obsidian-plugin/` manifest versions share release version.
+- Non-Python: `make check-site`, `make build-extension`, `make build-obsidian-plugin`; `cd bruno && bru run -r --env local`. `extension/` and `obsidian-plugin/` are versioned independently of the Python package (own release-please packages, `version.txt` + `manifest.json`, tags `extension-v*` / `obsidian-plugin-v*`); see `docs/compatibility.md`.
 
 ## Config and secrets
 - `load_config` reads YAML first match `--config`, `$REELS_WIKI_CONFIG`, `./config.yaml`, `~/.config/reels-wiki/config.yaml`; `vault_path` `--vault` > `$REELS_WIKI_VAULT` > YAML; vault must exist. `reels-sync init`.
@@ -28,5 +28,5 @@
 
 ## Release and docs
 - Conventional Commits `feat/fix/docs/refactor/test/chore/ci`; branches `feat/`, `fix/`, `docs/`, `refactor/`; `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE/`. PR checks `make test`, no secrets/personal vault paths.
-- Release Please manages `CHANGELOG.md`, version `0.1.5` (`# x-release-please-version`), `release-please-config.json`, `.release-please-manifest.json`, extra-files `src/reels_wiki/__init__.py`, `site/index.html`, `extension/manifest.json`, `obsidian-plugin/manifest.json`; don't hand-edit generated changelog/version. `make check-release` enforces parity `pyproject.toml` == `__init__.__version__` == extension == obsidian == manifest.
+- Release Please manages `CHANGELOG.md`, version `0.1.5` (`# x-release-please-version`), `release-please-config.json`, `.release-please-manifest.json`, Python extra-files `src/reels_wiki/__init__.py`, `site/index.html`; client packages update their own `manifest.json`. Release Please runs with `secrets.RELEASE_PLEASE_TOKEN` so release PRs trigger CI. Don't hand-edit generated changelog/version. `make check-release` runs `tests/test_release_config.py` (manifest == pyproject == `__init__` for Python; manifest == `version.txt` == `manifest.json` per client). CI job `release-gate` is the single required check.
 - Existing instruction sources: `CONTRIBUTING.md`, `SKILL.md`, `docs/architecture.md`, `docs/migration.md`, `docs/providers.md`, `docs/troubleshooting.md`. No repo `opencode.json`, `CLAUDE.md`, `.cursor/rules`.

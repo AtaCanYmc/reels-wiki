@@ -18,6 +18,7 @@ Technical reference and operational guides for `reels-wiki`.
 | [Providers Guide](providers.md) | Obtaining API keys and discovering models for Groq, Google Gemini, and Ollama |
 | [Migration Policy](migration.md) | Frozen v1 schemas, version ownership, deprecation policy, upgrade steps, and queue/index recovery |
 | [Release Capability Manifest](release-capabilities.md) | Clear split between published PyPI (`0.1.5`), `main`-only features, and planned milestones |
+| [Component Versions and Compatibility](compatibility.md) | Independent SemVer for the Python package, browser extension and Obsidian plugin, and the HTTP API contract between them |
 | [ADR-001: SQLite Queue V2](adr/adr-001-sqlite-queue-v2.md) | SQLite WAL queue schema, worker leases, dead-letter policy, and JSONL migration |
 | [ADR-002: Artifact Schema V2](adr/adr-002-artifact-schema-v2.md) | Timestamped `EvidenceSegment` contract, multimodal extraction modes, and extractor/provider interfaces |
 | [AI Benchmark Corpus](../benchmarks/README.md) | Offline 8-category extraction, evidence coverage, and prompt-injection benchmark scaffold |

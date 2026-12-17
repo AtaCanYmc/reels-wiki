@@ -46,7 +46,7 @@ If `ffmpeg` is installed in a non-standard directory, set `extraction.ffmpeg_pat
 - Only one `reels-sync process` run may operate on a vault at a time (`inbox/.reels-process.lock`).
 - If a prior run terminated unexpectedly, the next `reels-sync process` execution automatically resets items stuck in `processing` back to `pending`.
 - If `inbox/.reels-process.lock` remains stale after confirming no `reels-sync` process is active, remove the lock file and run `reels-sync stats`.
-- If `sources/.reels_index.json` is lost or corrupted, it rebuilds automatically from `inbox/reels-queue.jsonl` on the next run.
+- If `sources/.reels_index.json` is lost or corrupted, it rebuilds automatically from the SQLite queue (`sources/.reels_queue.sqlite`) on the next run.
 
 ## 5. LLM JSON Output Failures
 
