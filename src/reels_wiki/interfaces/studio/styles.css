@@ -46,3 +46,15 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .hint { border-left: 3px solid var(--warn); background: var(--panel); padding: 6px 10px; margin: 6px 0; }
 pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; font-size: 12px; max-height: 420px; }
 .logs { white-space: pre-wrap; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0; }
+.tabs button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td, tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pager { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.st { font-size: 12px; font-weight: 600; }
+.st-failed, .st-dead_letter { color: var(--bad); }
+.st-processed { color: var(--ok); }
+.st-processing { color: var(--accent); }
+.st-pending, .st-skipped { color: var(--muted); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+td.err { color: var(--bad); max-width: 320px; word-break: break-word; font-size: 12px; }

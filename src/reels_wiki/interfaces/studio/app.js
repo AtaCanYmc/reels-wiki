@@ -1,4 +1,4 @@
-// reels-wiki Studio (S0). Builds every element with textContent: no data is ever parsed as HTML.
+// reels-wiki Studio. Builds every element with textContent: no data is ever parsed as HTML.
 const TOKEN_KEY = 'reels-wiki-studio-token';
 const $ = (id) => document.getElementById(id);
 
@@ -123,18 +123,121 @@ async function loadDiagnostics() {
   }
 }
 
+// ------------------------------------------------------------------ Queue Inspector (S1)
+const QUEUE_STATUSES = ['pending', 'processing', 'processed', 'skipped', 'failed', 'dead_letter'];
+const PAGE = 50;
+const queueState = { status: '', offset: 0, selected: null, timer: null };
+const dur = (s) => s === null || s === undefined ? '' : (s < 0 ? '-' : '') + (Math.abs(s) >= 60 ? Math.floor(Math.abs(s) / 60) + 'm ' : '') + (Math.abs(s) % 60) + 's';
+const safeLink = (url, text) => /^https:\/\//.test(url || '') ? el('a', { href: url, target: '_blank', rel: 'noreferrer noopener' }, text) : text;
+
+function renderTabs(counts, total) {
+  const all = Object.values(counts).reduce((a, b) => a + b, 0);
+  const tab = (value, label, n) => {
+    const b = el('button', { role: 'tab', class: queueState.status === value ? 'active' : '' }, label + ' (' + n + ')');
+    b.addEventListener('click', () => { queueState.status = value; queueState.offset = 0; loadQueue(); });
+    return b;
+  };
+  $('q-tabs').replaceChildren(tab('', 'all', all), ...QUEUE_STATUSES.map((s) => tab(s, s.replace('_', ' '), counts[s] || 0)));
+  const end = Math.min(queueState.offset + PAGE, total);
+  $('q-page').textContent = total ? (queueState.offset + 1) + '-' + end + ' of ' + total : 'no jobs';
+  $('q-prev').disabled = queueState.offset === 0;
+  $('q-next').disabled = end >= total;
+}
+
+function leaseCell(j) {
+  if (j.status !== 'processing') return '';
+  if (!j.lease_token_fp) return 'unfenced';
+  return (j.lease_live ? 'live, ' : 'EXPIRED, ') + dur(j.lease_seconds_left) + ' left';
+}
+
+function renderJobs(data) {
+  const rows = data.jobs.map((j) => {
+    const tr = el('tr', { class: 'clickable' + (queueState.selected === j.shortcode ? ' selected' : '') },
+      el('td', { class: 'mono' }, safeLink(j.url, j.shortcode)),
+      el('td', {}, el('span', { class: 'st st-' + j.status }, j.status)),
+      el('td', { class: 'num' }, j.attempts + '/' + j.max_attempts),
+      el('td', { class: 'num' }, String(j.lease_epoch)),
+      el('td', { class: 'mono' }, j.lease_token_fp || ''),
+      el('td', {}, leaseCell(j)),
+      el('td', {}, j.heartbeat_age_seconds === null ? '' : dur(j.heartbeat_age_seconds) + ' ago'),
+      el('td', {}, j.retry_in_seconds === null ? '' : 'in ' + dur(j.retry_in_seconds)),
+      el('td', {}, j.last_error_class || ''),
+      el('td', { class: 'err' }, j.error || j.skip_reason || ''),
+      el('td', { class: 'mono' }, j.updated_at));
+    tr.addEventListener('click', () => { queueState.selected = j.shortcode; loadJob(j.shortcode); loadQueue(); });
+    return tr;
+  });
+  $('q-table').replaceChildren(el('table', {},
+    el('thead', {}, el('tr', {}, ['Job', 'Status', 'Attempts', 'Epoch', 'Token', 'Lease', 'Heartbeat', 'Retry', 'Error class', 'Error or skip reason', 'Updated'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: '11', class: 'muted' }, 'No jobs.'))])));
+}
+
+async function loadQueue() {
+  try {
+    const q = new URLSearchParams({ limit: String(PAGE), offset: String(queueState.offset) });
+    if (queueState.status) q.set('status', queueState.status);
+    const data = await api('/v1/queue/jobs?' + q);
+    $('q-meta').textContent = data.fencing
+      ? 'Fencing on: lease ' + data.lease_ttl_seconds + ' s, heartbeat every ' + data.heartbeat_seconds + ' s. Tokens are shown as fingerprints only.'
+      : 'Fencing off (queue.fencing: false): jobs carry no lease token or heartbeat.';
+    renderTabs(data.counts, data.total);
+    renderJobs(data);
+    setStatus('Queue updated ' + new Date().toLocaleTimeString());
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+async function loadJob(shortcode) {
+  try {
+    const enc = encodeURIComponent(shortcode);
+    const [{ job }, ev] = await Promise.all([api('/v1/queue/jobs/' + enc), api('/v1/queue/jobs/' + enc + '/events')]);
+    $('q-detail').hidden = false;
+    $('q-detail-title').textContent = 'Job ' + job.shortcode;
+    $('q-detail-card').replaceChildren(
+      card('State', !['failed', 'dead_letter'].includes(job.status), { status: job.status, source: job.source, attempts: job.attempts + '/' + job.max_attempts,
+        enqueued: job.enqueued_at, updated: job.updated_at, note: job.note_path }),
+      card('Lease', job.status === 'processing' ? job.lease_live : null, { owner: job.lease_owner, epoch: job.lease_epoch, token: job.lease_token_fp,
+        expires: job.lease_expires_at, heartbeat: job.heartbeat_at }),
+      card('Retry', job.last_error_class === 'permanent' ? false : null, { 'error class': job.last_error_class, 'next attempt': job.next_attempt_at, error: job.error }));
+    $('q-events').replaceChildren(table(['#', 'Time', 'Event', 'Status', 'Detail'],
+      ev.events.map((e) => [e.id, e.created_at, e.event_type, e.status, e.detail || ''])));
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function setAutoRefresh(on) {
+  clearInterval(queueState.timer);
+  queueState.timer = on ? setInterval(() => { if (!$('panel-queue').hidden) { loadQueue(); if (queueState.selected) loadJob(queueState.selected); } }, 5000) : null;
+}
+
+const PANELS = { diagnostics: loadDiagnostics, queue: loadQueue };
+let currentPanel = 'diagnostics';
+function showPanel(name) {
+  currentPanel = name;
+  for (const b of document.querySelectorAll('#nav button[data-panel]')) b.classList.toggle('active', b.dataset.panel === name);
+  for (const sec of document.querySelectorAll('section.panel')) sec.hidden = sec.id !== 'panel-' + name;
+  PANELS[name]();
+}
+
 function init() {
   $('auth').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const t = $('token').value.trim();
     if (t) sessionStorage.setItem(TOKEN_KEY, t);
     $('token').value = '';
-    loadDiagnostics();
+    PANELS[currentPanel]();
   });
   $('forget').addEventListener('click', () => { sessionStorage.removeItem(TOKEN_KEY); setStatus('Token forgotten.'); });
   $('refresh').addEventListener('click', loadDiagnostics);
   $('deep').addEventListener('change', loadDiagnostics);
   $('loglevel').addEventListener('change', () => loadLogs(true).catch((e) => setStatus(e.message, true)));
+  for (const b of document.querySelectorAll('#nav button[data-panel]')) b.addEventListener('click', () => showPanel(b.dataset.panel));
+  $('q-refresh').addEventListener('click', loadQueue);
+  $('q-auto').addEventListener('change', (ev) => setAutoRefresh(ev.target.checked));
+  $('q-prev').addEventListener('click', () => { queueState.offset = Math.max(0, queueState.offset - PAGE); loadQueue(); });
+  $('q-next').addEventListener('click', () => { queueState.offset += PAGE; loadQueue(); });
   if (sessionStorage.getItem(TOKEN_KEY)) loadDiagnostics(); else setStatus('Paste the API token that reels-sync serve printed.');
 }
 

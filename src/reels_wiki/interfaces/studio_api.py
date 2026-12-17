@@ -22,7 +22,7 @@ from ..core.config import Config
 from ..core.utils import redact_secrets
 from ..library.store import LIBRARY_DB_REL, _migrations
 from ..providers import DEFAULT_PROVIDERS
-from ..storage.sqlite_queue import LATEST_SCHEMA_VERSION, QUEUE_DB_REL
+from ..storage.sqlite_queue import LATEST_SCHEMA_VERSION, QUEUE_DB_REL, SQLiteQueueStore
 
 STUDIO_ASSETS: dict[str, str] = {
     "index.html": "text/html; charset=utf-8",
@@ -349,7 +349,47 @@ def system_storage(cfg: Config) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------------------------- queue (S1)
+QUEUE_STATUSES = ("pending", "processing", "processed", "skipped", "failed", "dead_letter")
+MAX_JOBS_PAGE = 200
+
+
+def queue_jobs(cfg: Config, *, status: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Jobs with their lease state. Raises ``ValueError`` for an unknown status."""
+    if status and status not in QUEUE_STATUSES:
+        raise ValueError(f"unknown status {status!r}; expected one of {', '.join(QUEUE_STATUSES)}")
+    lim = max(1, min(limit, MAX_JOBS_PAGE))
+    data = SQLiteQueueStore(cfg.library_root).list_jobs(status=status or None, limit=lim, offset=max(offset, 0))
+    return {
+        "fencing": cfg.queue.fencing,
+        "lease_ttl_seconds": cfg.queue.lease_ttl_seconds,
+        "heartbeat_seconds": cfg.queue.heartbeat_seconds,
+        "status": status,
+        "limit": lim,
+        "offset": max(offset, 0),
+        "count": len(data["jobs"]),
+        **data,
+    }
+
+
+def queue_job(cfg: Config, shortcode: str) -> dict[str, Any] | None:
+    job = SQLiteQueueStore(cfg.library_root).get_job_view(shortcode)
+    return None if job is None else {"job": job}
+
+
+def queue_job_events(cfg: Config, shortcode: str, *, limit: int = 200) -> dict[str, Any] | None:
+    store = SQLiteQueueStore(cfg.library_root)
+    if store.get_job_view(shortcode) is None:
+        return None
+    events = store.recent_events(shortcode, limit=max(1, min(limit, 1000)))
+    return {"shortcode": shortcode, "count": len(events), "events": events}
+
+
 __all__ = [
+    "QUEUE_STATUSES",
+    "queue_job",
+    "queue_job_events",
+    "queue_jobs",
     "STUDIO_ASSETS",
     "STUDIO_CSP",
     "LogBuffer",

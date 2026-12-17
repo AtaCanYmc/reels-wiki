@@ -1,0 +1,20 @@
+meta {
+  name: v1 Queue jobs
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{baseUrl}}/v1/queue/jobs?limit=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+}

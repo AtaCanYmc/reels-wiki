@@ -23,7 +23,7 @@
 <div class="layout">
   <nav id="nav" aria-label="Studio panels">
     <button data-panel="diagnostics" class="active">System Diagnostics</button>
-    <button disabled title="Arrives in a later Studio PR">Queue Inspector</button>
+    <button data-panel="queue">Queue Inspector</button>
     <button disabled title="Arrives in a later Studio PR">Evidence Inspector</button>
     <button disabled title="Arrives in a later Studio PR">Capture Playground</button>
     <button disabled title="Arrives in a later Studio PR">Processing Lab</button>
@@ -32,6 +32,23 @@
   </nav>
   <main>
     <p id="status" class="status" role="status"></p>
+    <section id="panel-queue" class="panel" hidden>
+      <div class="panel-head">
+        <h2>Queue Inspector</h2>
+        <label class="inline"><input type="checkbox" id="q-auto"> Refresh every 5 s</label>
+        <button id="q-refresh">Refresh</button>
+      </div>
+      <p class="muted" id="q-meta"></p>
+      <div id="q-tabs" class="tabs" role="tablist"></div>
+      <div id="q-table"></div>
+      <div class="pager"><button id="q-prev">Previous</button><span id="q-page" class="muted"></span><button id="q-next">Next</button></div>
+      <div id="q-detail" hidden>
+        <h3 id="q-detail-title"></h3>
+        <div id="q-detail-card" class="cards"></div>
+        <h3>Events</h3>
+        <div id="q-events"></div>
+      </div>
+    </section>
     <section id="panel-diagnostics" class="panel">
       <div class="panel-head">
         <h2>System Diagnostics</h2>

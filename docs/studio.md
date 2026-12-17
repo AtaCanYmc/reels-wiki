@@ -19,11 +19,16 @@ Open `http://127.0.0.1:8765/studio` and paste the API token that `serve` prints 
 | Panel | Status | Routes |
 | :--- | :--- | :--- |
 | System Diagnostics | Available | `/v1/system/*` |
-| Queue Inspector, Evidence Inspector, Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
+| Queue Inspector | Available | `/v1/queue/jobs*` |
+| Evidence Inspector, Capture Playground, Processing Lab, Knowledge Review, Search Workbench | Planned | |
 
 ### System Diagnostics
 
 Shows doctor checks (Python, ffmpeg, cookies, API key presence, vault), the queue and library databases (schema version, integrity, job counts, foreign-key problems, row counts), configuration hints that explain empty panels, provider readiness, storage sizes, the effective config and a live log tail. The "Reconcile" option adds the `library doctor` report; it never repairs.
+
+### Queue Inspector
+
+Lists jobs by status (pending, processing, processed, skipped, failed, dead letter) with attempts, lease epoch, a fingerprint of the lease token, time left on the lease, heartbeat age, the scheduled retry time and the error class. Clicking a job shows its full state and its event history from `job_events`. With `queue.fencing: false` jobs carry no lease token or heartbeat, and the panel says so. The panel only reads; retry and requeue come in a later step.
 
 ## Routes
 
@@ -37,10 +42,14 @@ All routes need the API token and return `api_version: 1`.
 | `GET /v1/system/providers` | Synthesis, transcription and vision providers with role, model, key presence and readiness, and whether paid calls are possible |
 | `GET /v1/system/storage` | Sizes of the queue and library databases (with WAL and backups), artifacts, artifact backups and the queue log |
 | `GET /v1/system/logs?since=&level=&limit=` | Recent `reels_wiki` log records from an in-memory buffer of 1,000, redacted |
+| `GET /v1/queue/jobs?status=&limit=&offset=` | Jobs with lease state, newest change first, plus counts per status; `limit` up to 200 |
+| `GET /v1/queue/jobs/<shortcode>` | One job with its lease state |
+| `GET /v1/queue/jobs/<shortcode>/events?limit=` | The job's newest events (default 200), oldest first |
 
 ## Safety
 
 - Diagnostics open both databases read-only, so they never create a database or run a migration.
+- Lease tokens never leave the server. A job shows `lease_token_fp`, the first 8 hex characters of the token's SHA-256, which tells leases apart but cannot be used to write.
 - Secrets never leave the server: API keys, the Telegram token and chat id, and the HTTP token are reported as set or not set, and every string in a response passes through secret redaction.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and a Content Security Policy. The Studio page allows only its own scripts and styles; JSON responses allow nothing.
 - The Studio renders all data as text, never as HTML.

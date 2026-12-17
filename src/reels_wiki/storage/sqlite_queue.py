@@ -1,6 +1,7 @@
 """Transactional SQLite Queue Engine V2 with WAL, worker leases, dead-letter queue, and event history."""
 from __future__ import annotations
 
+import hashlib
 import random
 import secrets
 import sqlite3
@@ -58,6 +59,40 @@ def _row_to_item(row: tuple[Any, ...]) -> QueueItem:
         error=row[8],
         attempts=int(row[9] or 0),
     )
+
+
+_JOB_VIEW_COLUMNS = (
+    "shortcode", "url", "source", "status", "enqueued_at", "updated_at", "note_path", "skip_reason", "error",
+    "attempts", "max_attempts", "lease_owner", "lease_token", "lease_epoch", "lease_expires_at", "heartbeat_at",
+    "next_attempt_at", "last_error_class", "seq",
+)
+
+
+def lease_token_fingerprint(token: str | None) -> str | None:
+    """Short, non-reversible label for a fencing token, safe to show in a UI or a log."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8] if token else None
+
+
+def _seconds_between(start_iso: str | None, end_iso: str | None) -> int | None:
+    if not start_iso or not end_iso:
+        return None
+    try:
+        return int((datetime.fromisoformat(end_iso) - datetime.fromisoformat(start_iso)).total_seconds())
+    except ValueError:
+        return None
+
+
+def _job_view(row: tuple[Any, ...], now_iso: str) -> dict[str, Any]:
+    view = dict(zip(_JOB_VIEW_COLUMNS, row))
+    token = view.pop("lease_token")
+    view["lease_token_fp"] = lease_token_fingerprint(token)
+    view["lease_epoch"] = int(view["lease_epoch"] or 0)
+    live = view["status"] == "processing" and bool(view["lease_expires_at"]) and str(view["lease_expires_at"]) > now_iso
+    view["lease_live"] = live
+    view["lease_seconds_left"] = _seconds_between(now_iso, view["lease_expires_at"]) if view["status"] == "processing" else None
+    view["heartbeat_age_seconds"] = _seconds_between(view["heartbeat_at"], now_iso) if view["status"] == "processing" else None
+    view["retry_in_seconds"] = _seconds_between(now_iso, view["next_attempt_at"])
+    return view
 
 
 class SQLiteQueueStore:
@@ -602,6 +637,52 @@ class SQLiteQueueStore:
                 "WHERE status = 'dead_letter' ORDER BY seq ASC"
             ).fetchall()
         return [_row_to_item(row) for row in rows]
+
+    def list_jobs(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        now_iso: str | None = None,
+    ) -> dict[str, Any]:
+        """Read-only job views with lease state, newest change first (Studio S1).
+
+        The fencing token itself is never returned: a view carries ``lease_token_fp``, the first 8 hex
+        characters of its SHA-256, which is enough to tell two leases apart and useless for writing.
+        """
+        if not self.exists():
+            return {"total": 0, "counts": {}, "jobs": []}
+        where, args = ("WHERE status = ?", [status]) if status else ("", [])
+        with closing(self._connect()) as conn:
+            counts = dict(conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
+            total = int(conn.execute(f"SELECT COUNT(*) FROM jobs {where}", args).fetchone()[0])
+            rows = conn.execute(
+                f"SELECT {', '.join(_JOB_VIEW_COLUMNS)} FROM jobs {where} ORDER BY updated_at DESC, seq DESC LIMIT ? OFFSET ?",
+                (*args, max(limit, 0), max(offset, 0)),
+            ).fetchall()
+        now = now_iso or utcnow_iso()
+        return {"total": total, "counts": counts, "jobs": [_job_view(r, now) for r in rows]}
+
+    def get_job_view(self, shortcode: str, *, now_iso: str | None = None) -> dict[str, Any] | None:
+        if not self.exists():
+            return None
+        with closing(self._connect()) as conn:
+            row = conn.execute(f"SELECT {', '.join(_JOB_VIEW_COLUMNS)} FROM jobs WHERE shortcode = ?", (shortcode,)).fetchone()
+        return _job_view(row, now_iso or utcnow_iso()) if row else None
+
+    def recent_events(self, shortcode: str, limit: int = 200) -> list[dict[str, Any]]:
+        """The newest ``limit`` events of one job, oldest first."""
+        if not self.exists():
+            return []
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT id, shortcode, event_type, status, detail, created_at FROM job_events "
+                "WHERE shortcode = ? ORDER BY id DESC LIMIT ?",
+                (shortcode, max(limit, 1)),
+            ).fetchall()
+        keys = ("id", "shortcode", "event_type", "status", "detail", "created_at")
+        return [dict(zip(keys, r)) for r in reversed(rows)]
 
     def list_events(self, shortcode: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         if not self.exists():
