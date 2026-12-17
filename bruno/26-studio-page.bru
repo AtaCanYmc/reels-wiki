@@ -1,0 +1,16 @@
+meta {
+  name: Studio Page
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{baseUrl}}/studio
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.headers["x-frame-options"]: eq DENY
+}

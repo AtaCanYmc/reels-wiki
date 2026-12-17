@@ -12,6 +12,7 @@ Technical reference and operational guides for `reels-wiki`.
 | [Deployment and Scheduling](deployment.md) | Docker Compose, macOS `launchd`, Linux `systemd`, package installs, and custom templates |
 | [Apple Shortcuts & Browser Extension](shortcuts-and-extension.md) | Direct HTTP capture via `reels-sync serve`, Shortcuts, Chrome/Firefox/Safari extension, `obsidian-plugin/`, and `bruno/` tests |
 | [Architecture Guide](architecture.md) | Four layers (capture, processing, knowledge, integration), storage layout under `library_path` and `vault_path`, and design guarantees |
+| [Developer Studio](studio.md) | Local `/studio` page for diagnostics and inspection, its `/v1/system` routes, and its safety rules |
 | [CLI and MCP Reference](cli-and-mcp.md) | `reels-sync` flags, subcommands, Rich/JSON output modes, and `reels-wiki-mcp` tools |
 | [Search, Curation & Digests](search-and-curation.md) | Hybrid search (`sources/.embeddings.sqlite`), `reels-sync review`, topic digests, backlinks, and `--workers` |
 | [Configuration Reference](configuration.md) | Config file lookup order, `.env` variables, extraction settings, and synthesis options |

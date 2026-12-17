@@ -1,0 +1,20 @@
+meta {
+  name: v1 System Storage
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{baseUrl}}/v1/system/storage
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+}

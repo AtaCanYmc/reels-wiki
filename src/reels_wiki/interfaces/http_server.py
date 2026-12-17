@@ -19,12 +19,25 @@ from ..library.store import LibraryStore
 from ..pipeline.runner import process_queue, reprocess
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
+from . import studio_api
 
 logger = logging.getLogger("reels_wiki.http")
 _MAX_BODY_BYTES = 16 * 1024
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _ALLOWED_ORIGIN_PREFIXES = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
 _ALLOWED_STATIC_ORIGINS = {"app://obsidian.md"}
+# Sent with every response (Studio S0). JSON gets a CSP that allows nothing; HTML pages get their own.
+_COMMON_SECURITY_HEADERS = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+)
+_JSON_CSP = "default-src 'none'; frame-ancestors 'none'"
+# The legacy dashboard is one inline page, so it keeps inline script and style; framing is still refused.
+_DASHBOARD_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+)
 
 
 class ReelsHTTPServer(ThreadingHTTPServer):
@@ -102,12 +115,28 @@ def make_http_server(
                 self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
+        def _send_security_headers(self, csp: str) -> None:
+            for name, value in _COMMON_SECURITY_HEADERS:
+                self.send_header(name, value)
+            self.send_header("Content-Security-Policy", csp)
+
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._send_security_headers(_JSON_CSP)
             self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_page(self, body: bytes, content_type: str, csp: str) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._send_security_headers(csp)
             self.end_headers()
             self.wfile.write(body)
 
@@ -179,12 +208,15 @@ def make_http_server(
                 self._send_json(200, {"ok": True})
                 return
             if route == "/":
-                body = _DASHBOARD_HTML.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_page(_DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8", _DASHBOARD_CSP)
+                return
+            if route in ("/studio", "/studio/") or route.startswith("/studio/"):
+                name = route[len("/studio/"):] if route.startswith("/studio/") else ""
+                asset = studio_api.studio_asset(name or "index.html")
+                if asset is None:
+                    self._send_json(404, {"error": "Not found"})
+                    return
+                self._send_page(asset[0], asset[1], studio_api.STUDIO_CSP)
                 return
             if route.startswith("/v1/"):
                 if not self._authorized():
@@ -231,6 +263,9 @@ def make_http_server(
 
         def _handle_v1(self, route: str, qs: dict[str, list[str]]) -> None:
             """Read-only API v1 over the library (AR-7). The unversioned routes above are v0 and unchanged."""
+            if route.startswith("/v1/system/"):
+                self._handle_system(route, qs)
+                return
             store = LibraryStore(library)
             if route == "/v1/stats":
                 self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
@@ -263,6 +298,34 @@ def make_http_server(
                         self._send_json(200, found)
                     return
             self._send_json(404, {"error": "Not found"})
+
+        def _handle_system(self, route: str, qs: dict[str, list[str]]) -> None:
+            """Read-only diagnostics for the Studio (S0). Every string is redacted before it is sent."""
+            version = {"api_version": library_api.API_VERSION}
+            if route == "/v1/system/health":
+                deep = (qs.get("deep", ["0"])[0] or "0").lower() in ("1", "true", "yes")
+                payload = studio_api.system_health(resolved_cfg, deep=deep)
+            elif route == "/v1/system/config":
+                payload = studio_api.system_config(resolved_cfg)
+            elif route == "/v1/system/providers":
+                payload = studio_api.system_providers(resolved_cfg)
+            elif route == "/v1/system/storage":
+                payload = studio_api.system_storage(resolved_cfg)
+            elif route == "/v1/system/logs":
+                ok, since = self._parse_int(qs.get("since", [None])[0], "since", 0)
+                ok2, limit = self._parse_int(qs.get("limit", [None])[0], "limit", 200) if ok else (False, None)
+                if not (ok and ok2):
+                    return
+                try:
+                    payload = studio_api.system_logs(since=since or 0, level=qs.get("level", ["DEBUG"])[0] or "DEBUG",
+                                                     limit=limit or 200)
+                except ValueError as exc:
+                    self._send_json(400, {**version, "error": str(exc)})
+                    return
+            else:
+                self._send_json(404, {"error": "Not found"})
+                return
+            self._send_json(200, studio_api.redact_tree({**version, **payload}))
 
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
@@ -337,6 +400,7 @@ def make_http_server(
             dry_run = bool(data.get("dry_run", False))
             self._send_json(200, generate_digest(vault, days=days, tag=tag, dry_run=dry_run))
 
+    studio_api.install_log_buffer()
     server = ReelsHTTPServer((host, port), _IngestHandler)
     server.auth_token = resolved_token
     if auto_generated:
@@ -354,6 +418,7 @@ def run_http_server(
     """Start the HTTP ingest server until interrupted."""
     server = make_http_server(cfg or load_config(), host=host, port=port, token=token)
     print(f"reels-wiki HTTP server listening on http://{host}:{port} (Ctrl+C to stop)", flush=True)
+    print(f"Developer Studio: http://{host}:{port}/studio", flush=True)
     if token is None and not os.getenv("REELS_WIKI_HTTP_TOKEN") and server.auth_token:
         print(f"Session API token (set REELS_WIKI_HTTP_TOKEN for a fixed token): {server.auth_token}", flush=True)
     try:

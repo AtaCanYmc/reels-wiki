@@ -115,7 +115,7 @@ check-release: ## Validate release-please packages, independent versions, and re
 
 check-site: ## Validate site/, extension/, and obsidian-plugin/ JS, JSON, and XML files
 	@if command -v node >/dev/null 2>&1; then \
-		node --check site/index.js && node --check extension/background.js && node --check extension/popup.js && node --check obsidian-plugin/main.js; \
+		node --check site/index.js && node --check extension/background.js && node --check extension/popup.js && node --check obsidian-plugin/main.js && node --check src/reels_wiki/interfaces/studio/app.js; \
 	fi
 	@$(PYTHON) -c 'import json, pathlib, xml.etree.ElementTree as ET; \
 		json.loads(pathlib.Path("extension/manifest.json").read_text()); \
@@ -179,6 +179,10 @@ mcp: ## Start the MCP server on stdio (read-only unless config sets mcp.write_to
 	$(REELS_SYNC) $(GLOBAL_FLAGS) mcp
 
 serve: ## Start local HTTP server: v0 ingest routes and read-only /v1 library API (HOST=$(HOST) PORT=$(PORT))
+	$(REELS_SYNC) $(GLOBAL_FLAGS) serve --host $(HOST) --port $(PORT)
+
+studio: ## Start the local HTTP server and print the Developer Studio URL (/studio)
+	@echo "Developer Studio: http://$(HOST):$(PORT)/studio (paste the token printed below)"
 	$(REELS_SYNC) $(GLOBAL_FLAGS) serve --host $(HOST) --port $(PORT)
 
 # --- Library

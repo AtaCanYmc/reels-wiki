@@ -130,3 +130,4 @@ Upgrading from 0.1.x: the write tools are now opt-in, and `vault_path` is no lon
 | `GET /v1/library/sources?limit=&offset=` | Sources, newest first, with item counts |
 | `GET /v1/library/sources/<source_id>` | One source with evidence and items |
 | `GET /v1/library/items/<item_id>` | One item with citations |
+| `GET /v1/system/health`, `/config`, `/providers`, `/storage`, `/logs` | Read-only diagnostics for the [Developer Studio](studio.md) |

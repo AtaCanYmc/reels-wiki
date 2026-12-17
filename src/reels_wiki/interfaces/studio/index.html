@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>reels-wiki Studio</title>
+<link rel="stylesheet" href="/studio/styles.css">
+<script type="module" src="/studio/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>reels-wiki Studio</h1>
+  <span class="tag" id="mode">local</span>
+  <span class="grow"></span>
+  <form id="auth" class="auth" autocomplete="off">
+    <label for="token">API token</label>
+    <input id="token" type="password" placeholder="printed by reels-sync serve" spellcheck="false">
+    <button type="submit">Use token</button>
+    <button type="button" id="forget">Forget</button>
+  </form>
+</header>
+<div class="layout">
+  <nav id="nav" aria-label="Studio panels">
+    <button data-panel="diagnostics" class="active">System Diagnostics</button>
+    <button disabled title="Arrives in a later Studio PR">Queue Inspector</button>
+    <button disabled title="Arrives in a later Studio PR">Evidence Inspector</button>
+    <button disabled title="Arrives in a later Studio PR">Capture Playground</button>
+    <button disabled title="Arrives in a later Studio PR">Processing Lab</button>
+    <button disabled title="Arrives in a later Studio PR">Knowledge Review</button>
+    <button disabled title="Arrives in a later Studio PR">Search Workbench</button>
+  </nav>
+  <main>
+    <p id="status" class="status" role="status"></p>
+    <section id="panel-diagnostics" class="panel">
+      <div class="panel-head">
+        <h2>System Diagnostics</h2>
+        <label class="inline"><input type="checkbox" id="deep"> Reconcile queue, artifacts and library</label>
+        <button id="refresh">Refresh</button>
+      </div>
+      <div id="hints"></div>
+      <h3>Health</h3>
+      <div id="health" class="cards"></div>
+      <h3>Providers</h3>
+      <div id="providers"></div>
+      <h3>Storage</h3>
+      <div id="storage"></div>
+      <h3>Configuration</h3>
+      <p class="muted">Secrets are never sent to this page; each one shows only whether it is set.</p>
+      <div id="secrets"></div>
+      <details><summary>Effective config</summary><pre id="config"></pre></details>
+      <h3>Logs</h3>
+      <div class="panel-head">
+        <select id="loglevel" aria-label="Minimum log level">
+          <option>DEBUG</option><option selected>INFO</option><option>WARNING</option><option>ERROR</option>
+        </select>
+        <span class="muted" id="logmeta"></span>
+      </div>
+      <pre id="logs" class="logs"></pre>
+    </section>
+  </main>
+</div>
+</body>
+</html>

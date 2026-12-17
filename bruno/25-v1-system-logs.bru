@@ -1,0 +1,20 @@
+meta {
+  name: v1 System Logs
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/v1/system/logs
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.api_version: eq 1
+}
