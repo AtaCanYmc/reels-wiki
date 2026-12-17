@@ -3,6 +3,7 @@
 ## Project
 - `reels-wiki` (PyPI `reels-wiki`, module `reels_wiki`, repo dir `reels-secretary`); Python 3.10+, src layout `src/reels_wiki`, hatchling editable install. Not a Python monorepo; `extension/`, `obsidian-plugin/`, `site/`, `bruno/`, `docs/`, `SKILL.md` are separate packages/docs in the same repo.
 - CLI `reels-sync` -> `reels_wiki.interfaces.cli:main`; `reels-wiki-mcp` -> `cli:mcp_main`; `reels-wiki-telegram` -> `cli:telegram_main`. `reels-sync mcp` uses `main` -> `run_mcp_server`; `reels-sync telegram` uses `main` -> `run_telegram_bot`.
+- Layers are enforced by `tests/test_architecture_boundaries.py` (allowlist empty, may not grow). The runner and synthesizer reach notes only through `core/exporter.py` (`NoteExporter`, `NoteContext`); `integrations/obsidian/exporter.py` wraps `vault/writer.py`.
 - Shared pipeline `src/reels_wiki/pipeline/runner.py` `process_queue`/`reprocess` for CLI, MCP, HTTP ingest; Telegram only enqueues. Provider integrations isolated in `pipeline/extractor.py` + `pipeline/synthesizer.py`. `reels-sync reprocess` re-synthesizes stored `sources/reels/<shortcode>.json` without re-downloading media or re-running transcription.
 
 ## Commands

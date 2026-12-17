@@ -13,6 +13,7 @@ import httpx
 from pydantic import ValidationError
 
 from ..core.config import Config, ConfigError
+from ..core.exporter import NoteContext
 from ..core.knowledge import KnowledgeExtraction
 from ..core.models import AtomicNoteSynthesis, RawReelArtifact, SynthesisMetrics
 from ..core.utils import slugify
@@ -26,7 +27,6 @@ from ..knowledge.extraction import (
     validate_chunk,
 )
 from ..prompts import render_prompt
-from ..vault.context import VaultContext
 
 
 class SynthesisError(RuntimeError):
@@ -47,7 +47,7 @@ def _schema_text() -> str:
 
 def build_user_prompt(
     artifact: RawReelArtifact,
-    ctx: VaultContext,
+    ctx: NoteContext,
     max_chars: int,
     *,
     folder_prompts: dict[str, str] | None = None,
@@ -280,7 +280,7 @@ def _run_structured(
 
 
 # ---------------------------------------------------------------------- normalisation
-def normalize_synthesis(syn: AtomicNoteSynthesis, ctx: VaultContext, artifact: RawReelArtifact) -> AtomicNoteSynthesis:
+def normalize_synthesis(syn: AtomicNoteSynthesis, ctx: NoteContext, artifact: RawReelArtifact) -> AtomicNoteSynthesis:
     """Enforce vault rules on whatever the model returned (valid folder, ASCII slug, clean tags)."""
     if not syn.should_keep:
         return syn
@@ -360,7 +360,7 @@ def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[Knowledge
     raise SynthesisError(" | ".join(errors))
 
 
-def synthesize(artifact: RawReelArtifact, ctx: VaultContext, cfg: Config) -> AtomicNoteSynthesis:
+def synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> AtomicNoteSynthesis:
     """Return a normalised synthesis. Content-free artifacts are skipped without spending an LLM call.
 
     With ``synthesis.contract: knowledge`` the model follows the evidence-id contract and the validated

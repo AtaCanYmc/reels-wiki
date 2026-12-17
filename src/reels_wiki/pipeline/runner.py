@@ -4,15 +4,14 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from filelock import FileLock, Timeout
 
 from ..core.config import Config
-from ..core.models import QueueItem, RawReelArtifact
+from ..core.exporter import NoteContext, get_exporter
+from ..core.models import AtomicNoteSynthesis, QueueItem, RawReelArtifact
 from ..ingestion.queue_manager import QueueManager
-from ..vault.context import VaultContext
-from ..vault.writer import write_synthesis
 from .extractor import ExtractionError, artifact_path, extract_reel, load_artifact, save_artifact
 from .lease import LeaseKeeper, LeaseLost, classify_error, worker_id
 from .library_sync import commit_artifact
@@ -21,8 +20,18 @@ from .synthesizer import synthesize
 Progress = Callable[[dict], None]
 
 
-def _ctx(cfg: Config) -> VaultContext:
-    return VaultContext.load(cfg.vault_path, allowed_override=cfg.allowed_folders, default_folder=cfg.default_folder)
+NOTE_EXPORTER = "obsidian"
+
+
+def _ctx(cfg: Config) -> NoteContext:
+    """Folders, tags and note names the synthesizer works with, from the note exporter (AR-6)."""
+    return get_exporter(NOTE_EXPORTER).context(cfg)
+
+
+def write_synthesis(queue: QueueManager, ctx: NoteContext, artifact: RawReelArtifact, syn: AtomicNoteSynthesis,
+                    **kwargs: Any) -> dict:
+    """Write the note through the note exporter. Kept under this name so existing callers and test patches work."""
+    return get_exporter(NOTE_EXPORTER).write(queue, ctx, artifact, syn, **kwargs)
 
 
 def _acquire_process_lock(vault_path: Path) -> FileLock | None:

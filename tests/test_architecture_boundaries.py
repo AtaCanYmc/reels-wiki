@@ -30,12 +30,10 @@ FORBIDDEN: dict[str, set[str]] = {
 }
 
 # (importer module, imported module) -> task that removes it
-KNOWN_VIOLATIONS: dict[tuple[str, str], str] = {
-    ("pipeline.runner", "vault.context"): "AR-6",
-    ("pipeline.runner", "vault.writer"): "AR-6",
-    ("pipeline.synthesizer", "vault.context"): "AR-4",
-}
-MAX_KNOWN_VIOLATIONS = 3  # lower this when a task removes an entry; never raise it
+# AR-6 removed the last three (runner -> vault.context, runner -> vault.writer, synthesizer -> vault.context):
+# the runner and the synthesizer now reach Obsidian only through core.exporter.
+KNOWN_VIOLATIONS: dict[tuple[str, str], str] = {}
+MAX_KNOWN_VIOLATIONS = 0  # lower this when a task removes an entry; never raise it
 
 
 def layer_of(module: str) -> str:
