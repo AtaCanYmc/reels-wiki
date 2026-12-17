@@ -50,6 +50,9 @@ def commit_artifact(
     )
 
 
+_BACKFILL_BATCH = 200
+
+
 def backfill(root: Path, *, vault: Path | None = None, dry_run: bool = False) -> dict[str, Any]:
     """Import stored artifacts and queue captures into the library; map vault notes to sources.
 
@@ -63,6 +66,18 @@ def backfill(root: Path, *, vault: Path | None = None, dry_run: bool = False) ->
         "unreadable_artifacts": [], "notes_mapped": 0, "unmapped_notes": [], "dry_run": dry_run,
     }
     imported_codes: set[str] = set()
+    batch: list[tuple[RawReelArtifact, str]] = []
+
+    def flush() -> None:
+        if not batch:
+            return
+        with store.transaction() as conn:  # one commit per batch keeps large backfills fast on slow disks
+            for art, rel in batch:
+                res = store.import_artifact(art, storage_path=rel, job_shortcode=art.shortcode, conn=conn)
+                report["artifacts_imported"] += int(res["artifact_created"])
+                report["evidence_created"] += int(res["evidence_created"])
+        batch.clear()
+
     for path in _artifact_files(root):
         report["artifacts_seen"] += 1
         try:
@@ -73,9 +88,10 @@ def backfill(root: Path, *, vault: Path | None = None, dry_run: bool = False) ->
         imported_codes.add(art.shortcode)
         if dry_run:
             continue
-        res = store.import_artifact(art, storage_path=_rel(root, path), job_shortcode=art.shortcode)
-        report["artifacts_imported"] += int(res["artifact_created"])
-        report["evidence_created"] += int(res["evidence_created"])
+        batch.append((art, _rel(root, path)))
+        if len(batch) >= _BACKFILL_BATCH:
+            flush()
+    flush()
 
     queue = QueueManager(root)
     for item in queue.read_queue().values():

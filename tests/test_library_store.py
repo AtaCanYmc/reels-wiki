@@ -111,7 +111,7 @@ def test_changed_migration_is_refused(tmp_path: Path) -> None:
         conn.execute("UPDATE schema_migrations SET checksum='tampered' WHERE version=1")
         conn.commit()
     with pytest.raises(LibraryError, match="changed after it was applied"):
-        store.counts()
+        LibraryStore(tmp_path).counts()  # the schema is checked when a store first connects
 
 
 def test_newer_library_is_refused(tmp_path: Path) -> None:
@@ -120,7 +120,7 @@ def test_newer_library_is_refused(tmp_path: Path) -> None:
         conn.execute("INSERT INTO schema_migrations VALUES (99, 't', 'x')")
         conn.commit()
     with pytest.raises(LibraryError, match="newer"):
-        store.counts()
+        LibraryStore(tmp_path).counts()
 
 
 # ---------------------------------------------------------------------- LB-2 backfill

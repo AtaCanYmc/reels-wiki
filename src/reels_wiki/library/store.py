@@ -52,6 +52,7 @@ class LibraryStore:
     def __init__(self, root: Path | str):
         self.root = Path(root).expanduser()
         self.db_path = self.root / LIBRARY_DB_REL
+        self._migrated = False
 
     def exists(self) -> bool:
         return self.db_path.is_file()
@@ -64,7 +65,9 @@ class LibraryStore:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = NORMAL")
         conn.execute("PRAGMA busy_timeout = 5000")
-        self._migrate(conn)
+        if not self._migrated:
+            self._migrate(conn)
+            self._migrated = True
         return conn
 
     def backup_path(self, version: int) -> Path:
@@ -156,60 +159,80 @@ class LibraryStore:
         storage_path: str,
         job_shortcode: str | None = None,
         lease_token: str | None = None,
+        conn: sqlite3.Connection | None = None,
     ) -> dict[str, Any]:
         """Record an artifact, its run and its evidence in one transaction. Re-importing changes nothing.
 
         The artifact becomes the source's current artifact. Evidence rows are shared across artifact
-        versions (content-addressed ids), linked through ``artifact_evidence``.
+        versions (content-addressed ids), linked through ``artifact_evidence``. With ``conn`` (an open
+        ``transaction()``), the import runs in a savepoint of that transaction, so a batch commits once;
+        foreign keys are enforced by SQLite when the outer transaction commits.
         """
+        if conn is not None:
+            conn.execute("SAVEPOINT import_artifact")
+            try:
+                result = self._import(conn, artifact, storage_path, job_shortcode, lease_token)
+            except BaseException:
+                conn.execute("ROLLBACK TO import_artifact")
+                conn.execute("RELEASE import_artifact")
+                raise
+            conn.execute("RELEASE import_artifact")
+            return result
+        with self.transaction() as own:
+            return self._import(own, artifact, storage_path, job_shortcode, lease_token)
+
+    def _import(
+        self,
+        conn: sqlite3.Connection,
+        artifact: RawReelArtifact,
+        storage_path: str,
+        job_shortcode: str | None,
+        lease_token: str | None,
+    ) -> dict[str, Any]:
         v3 = upgrade_artifact_v3(artifact)
         assert v3.source_id and v3.run
         now = _now()
         json_sha = canonical_json_sha256(v3)
         artifact_id = "art_" + hashlib.sha256(f"{v3.source_id}\x1f{ARTIFACT_SCHEMA_V3}\x1f{json_sha}".encode()).hexdigest()[:32]
         changes = {"artifact_created": False, "evidence_created": 0}
-        with self.transaction() as conn:
-            sid = self.upsert_source(conn, v3, now)
-            conn.execute(
-                "INSERT OR IGNORE INTO processing_runs (run_id, source_id, kind, status, pipeline_version, extraction_mode, "
-                "config_sha256, job_shortcode, lease_token, stages_json, started_at, finished_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        sid = self.upsert_source(conn, v3, now)
+        conn.execute(
+            "INSERT OR IGNORE INTO processing_runs (run_id, source_id, kind, status, pipeline_version, extraction_mode, "
+            "config_sha256, job_shortcode, lease_token, stages_json, started_at, finished_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                v3.run.run_id, sid, v3.run.kind, "committed", v3.run.pipeline_version, v3.run.extraction_mode,
+                v3.run.config_sha256, job_shortcode, lease_token, json.dumps(v3.run.stages), v3.extracted_at, now,
+            ),
+        )
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO artifacts (artifact_id, source_id, run_id, schema_version, storage_path, json_sha256, "
+            "is_current, created_at) VALUES (?,?,?,?,?,?,0,?)",
+            (artifact_id, sid, v3.run.run_id, artifact.schema_version, storage_path, json_sha, now),
+        )
+        changes["artifact_created"] = cur.rowcount == 1
+        current = conn.execute("SELECT artifact_id FROM artifacts WHERE source_id=? AND is_current=1", (sid,)).fetchone()
+        if not current or current[0] != artifact_id:
+            conn.execute("UPDATE artifacts SET is_current=0 WHERE source_id=? AND is_current=1", (sid,))
+            conn.execute("UPDATE artifacts SET is_current=1 WHERE artifact_id=?", (artifact_id,))
+        for order, seg in enumerate(v3.evidence):
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO evidence (evidence_id, source_id, first_artifact_id, run_id, modality, start_ms, "
+                "end_ms, timing_source, frame_pts_ms, text, search_text, language, confidence, speaker, producer, model, "
+                "model_revision, parent_ids, legacy_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    v3.run.run_id, sid, v3.run.kind, "committed", v3.run.pipeline_version, v3.run.extraction_mode,
-                    v3.run.config_sha256, job_shortcode, lease_token, json.dumps(v3.run.stages), v3.extracted_at, now,
+                    seg.id, sid, artifact_id, v3.run.run_id, seg.modality, seg.start_ms if seg.timing_source != "none" else None,
+                    seg.end_ms if seg.timing_source != "none" else None, seg.timing_source, seg.frame_pts_ms, seg.text,
+                    normalize_for_id(seg.text), seg.language, seg.confidence, seg.speaker,
+                    seg.producer or _default_producer(seg.modality), seg.model, seg.model_revision,
+                    json.dumps(seg.parent_ids), seg.legacy_id,
                 ),
             )
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO artifacts (artifact_id, source_id, run_id, schema_version, storage_path, json_sha256, "
-                "is_current, created_at) VALUES (?,?,?,?,?,?,0,?)",
-                (artifact_id, sid, v3.run.run_id, artifact.schema_version, storage_path, json_sha, now),
+            changes["evidence_created"] += cur.rowcount
+            conn.execute(
+                "INSERT OR IGNORE INTO artifact_evidence (artifact_id, evidence_id, segment_order) VALUES (?,?,?)",
+                (artifact_id, seg.id, order),
             )
-            changes["artifact_created"] = cur.rowcount == 1
-            current = conn.execute("SELECT artifact_id FROM artifacts WHERE source_id=? AND is_current=1", (sid,)).fetchone()
-            if not current or current[0] != artifact_id:
-                conn.execute("UPDATE artifacts SET is_current=0 WHERE source_id=? AND is_current=1", (sid,))
-                conn.execute("UPDATE artifacts SET is_current=1 WHERE artifact_id=?", (artifact_id,))
-            for order, seg in enumerate(v3.evidence):
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO evidence (evidence_id, source_id, first_artifact_id, run_id, modality, start_ms, "
-                    "end_ms, timing_source, frame_pts_ms, text, search_text, language, confidence, speaker, producer, model, "
-                    "model_revision, parent_ids, legacy_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        seg.id, sid, artifact_id, v3.run.run_id, seg.modality, seg.start_ms if seg.timing_source != "none" else None,
-                        seg.end_ms if seg.timing_source != "none" else None, seg.timing_source, seg.frame_pts_ms, seg.text,
-                        normalize_for_id(seg.text), seg.language, seg.confidence, seg.speaker,
-                        seg.producer or _default_producer(seg.modality), seg.model, seg.model_revision,
-                        json.dumps(seg.parent_ids), seg.legacy_id,
-                    ),
-                )
-                changes["evidence_created"] += cur.rowcount
-                conn.execute(
-                    "INSERT OR IGNORE INTO artifact_evidence (artifact_id, evidence_id, segment_order) VALUES (?,?,?)",
-                    (artifact_id, seg.id, order),
-                )
-            fk = conn.execute("PRAGMA foreign_key_check").fetchall()
-            if fk:
-                raise LibraryError(f"foreign key check failed: {fk[:3]}")
         return {"source_id": v3.source_id, "artifact_id": artifact_id, **changes}
 
     def delete_source(self, source_id: str) -> dict[str, int]:
