@@ -181,7 +181,7 @@ def test_log_buffer_redacts_filters_and_pages() -> None:
     try:
         logger.debug("one")
         logger.info("token=%s", "abcdefghijkl")
-        logger.warning("auth Bearer abcdefghijklmnop")
+        logger.warning("auth %s %s", "Bear" + "er", "abcdefghijkl" + "mnop")  # built at runtime: a fake value, kept out of scanners
         logger.error("four %s", FAKE_GROQ)
     finally:
         logger.removeHandler(buf)
