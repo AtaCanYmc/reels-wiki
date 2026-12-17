@@ -75,6 +75,13 @@ class QueueConfig(BaseModel):
         return self
 
 
+class ArtifactsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # AR-3: 2 writes today's format; 3 writes Artifact V3 and keeps a pre-V3 copy under sources/reels/.versions/.
+    write_version: Literal[2, 3] = 2
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -93,6 +100,7 @@ class Config(BaseModel):
     extraction: ExtractionConfig = Field(default_factory=lambda: ExtractionConfig())
     synthesis: SynthesisConfig = Field(default_factory=lambda: SynthesisConfig())
     queue: QueueConfig = Field(default_factory=lambda: QueueConfig())
+    artifacts: ArtifactsConfig = Field(default_factory=lambda: ArtifactsConfig())
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)

@@ -82,7 +82,7 @@ def _write(cfg: Config, queue: QueueManager, item: QueueItem, artifact: RawReelA
     sc = item.shortcode
     if artifact.synthesis_metrics is not None:
         _checkpoint(keeper, sc)
-        save_artifact(cfg.library_root, artifact)
+        save_artifact(cfg.library_root, artifact, write_version=cfg.artifacts.write_version)
     _checkpoint(keeper, sc)
     result = write_synthesis(
         queue,
@@ -135,7 +135,7 @@ def process_item(
                 raise ExtractionError(f"No stored artifact for {sc} (sources/reels/{sc}.json); cannot reprocess offline")
             artifact = extract_reel(item.url, sc, cfg)
             _checkpoint(keeper, sc)
-            save_artifact(cfg.library_root, artifact)
+            save_artifact(cfg.library_root, artifact, write_version=cfg.artifacts.write_version)
             downloaded = True
         syn = synthesize(artifact, _ctx(cfg), cfg)
         return _write(cfg, queue, item, artifact, syn, token, downloaded, keeper)
@@ -194,7 +194,7 @@ def _run_items(
             if artifact is None:
                 artifact = extract_reel(item.url, sc, cfg)
                 _checkpoint(keeper, sc)
-                save_artifact(cfg.library_root, artifact)
+                save_artifact(cfg.library_root, artifact, write_version=cfg.artifacts.write_version)
                 downloaded = True
                 last_downloaded = True
             extracted.append((item, artifact, downloaded, token))

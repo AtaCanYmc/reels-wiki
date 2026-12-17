@@ -1,9 +1,20 @@
 """Timestamped EvidenceSegment parsing, multimodal fusion, and Artifact Schema V2 upgrades."""
 from __future__ import annotations
 
+import hashlib
 import re
 
-from ..core.models import ARTIFACT_SCHEMA_V2, EvidenceSegment, RawReelArtifact
+from .. import __version__
+from ..core.models import (
+    ARTIFACT_SCHEMA_V2,
+    ARTIFACT_SCHEMA_V3,
+    ArtifactRun,
+    EvidenceModality,
+    EvidenceSegment,
+    RawReelArtifact,
+    TimingSource,
+)
+from ..core.text import normalize_for_id
 
 _CUE_TIME_RE = re.compile(
     r"^\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})"
@@ -103,3 +114,85 @@ def format_evidence_markdown(segments: list[EvidenceSegment], *, max_segments: i
         prefix = f"[{ts} | {seg.source_type}]" if ts else f"[{seg.source_type}]"
         lines.append(f"- {prefix} {seg.text}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------- Artifact V3 (AR-3)
+def source_id_for(shortcode: str) -> str:
+    """Cross-platform source identity: ``ig:<code>``, ``yt:<id>``, ``tt:<id>``."""
+    if shortcode.startswith("yt_"):
+        return f"yt:{shortcode.removeprefix('yt_')}"
+    if shortcode.startswith("tt_"):
+        return f"tt:{shortcode.removeprefix('tt_')}"
+    return f"ig:{shortcode}"
+
+
+def _sha(*parts: object) -> str:
+    return hashlib.sha256("\x1f".join("" if p is None else str(p) for p in parts).encode("utf-8")).hexdigest()
+
+
+def evidence_id(source_id: str, modality: str, timing_source: str, start_ms: int | None, end_ms: int | None, text: str) -> str:
+    """Deterministic ``ev_`` id: the same segment from a rerun gets the same id."""
+    return "ev_" + _sha(source_id, modality, timing_source, start_ms, end_ms, normalize_for_id(text))[:32]
+
+
+def _legacy_modality(seg: EvidenceSegment, artifact: RawReelArtifact) -> EvidenceModality:
+    if seg.source_type == "caption":
+        return "caption"
+    if seg.source_type == "visual":
+        return "visual"
+    return "subtitle" if artifact.transcript_source == "subtitles" else "transcript"
+
+
+def _legacy_timing(seg: EvidenceSegment, artifact: RawReelArtifact) -> TimingSource:
+    if seg.start_ms is None:
+        return "none"
+    if seg.source_type == "visual":
+        return "requested"
+    legacy: dict[str, TimingSource] = {"subtitles": "subtitle", "groq": "groq", "faster-whisper": "whisper"}
+    return legacy.get(artifact.transcript_source, "none")
+
+
+def upgrade_artifact_v3(artifact: RawReelArtifact) -> RawReelArtifact:
+    """Return a V3 copy. Idempotent: segments, times and text are kept; ids become deterministic ``ev_`` ids.
+
+    The previous id moves to ``legacy_id``. Modality and timing source are inferred only where the
+    artifact records them; times are never invented. An artifact without a run gets a synthetic
+    ``migrate`` run with a deterministic id.
+    """
+    if artifact.schema_version >= ARTIFACT_SCHEMA_V3 and artifact.source_id and artifact.run:
+        return artifact
+    sid = artifact.source_id or source_id_for(artifact.shortcode)
+    base = artifact.evidence or fuse_evidence(artifact)
+    upgraded: list[EvidenceSegment] = []
+    for seg in base:
+        modality = seg.modality or _legacy_modality(seg, artifact)
+        timing = seg.timing_source or _legacy_timing(seg, artifact)
+        new_id = evidence_id(sid, modality, timing, seg.start_ms, seg.end_ms, seg.text)
+        upgraded.append(
+            seg.model_copy(
+                update={
+                    "id": new_id,
+                    "legacy_id": seg.legacy_id or (seg.id if seg.id != new_id else None),
+                    "modality": modality,
+                    "timing_source": timing,
+                }
+            )
+        )
+    run = artifact.run or ArtifactRun(
+        run_id="run_" + _sha(sid, "migrate", artifact.extracted_at)[:26],
+        kind="migrate",
+        pipeline_version=f"legacy-v{artifact.schema_version}",
+        extraction_mode=artifact.extraction_mode,
+        stages=list(artifact.steps_used),
+    )
+    return artifact.model_copy(update={"schema_version": ARTIFACT_SCHEMA_V3, "source_id": sid, "run": run, "evidence": upgraded})
+
+
+def new_extract_run(artifact: RawReelArtifact, run_id: str) -> ArtifactRun:
+    return ArtifactRun(
+        run_id=run_id,
+        kind="extract",
+        pipeline_version=__version__,
+        extraction_mode=artifact.extraction_mode,
+        stages=list(artifact.steps_used),
+    )

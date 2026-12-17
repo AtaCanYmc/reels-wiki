@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +18,9 @@ import httpx
 
 from ..core.config import Config, ConfigError, ExtractionConfig
 from ..core.egress import safe_get
-from ..core.models import EvidenceSegment, RawReelArtifact
+from ..core.models import ARTIFACT_SCHEMA_V2, ARTIFACT_SCHEMA_V3, V3_ARTIFACT_FIELDS, V3_EVIDENCE_FIELDS, EvidenceSegment, RawReelArtifact
 from ..core.utils import atomic_write_text
-from ..knowledge.evidence import fuse_evidence, parse_vtt_segments
+from ..knowledge.evidence import fuse_evidence, new_extract_run, parse_vtt_segments, source_id_for, upgrade_artifact_v3
 from ..prompts import render_prompt
 
 GROQ_MAX_BYTES = 24 * 1024 * 1024
@@ -35,9 +37,35 @@ def artifact_path(vault: Path, shortcode: str) -> Path:
     return Path(vault) / "sources" / "reels" / f"{shortcode}.json"
 
 
-def save_artifact(vault: Path, artifact: RawReelArtifact) -> Path:
+def artifact_backup_path(vault: Path, shortcode: str, version: int) -> Path:
+    """Pre-V3 copy kept for rollback. A sub-folder, so ``sources/reels/*.json`` globs never see it."""
+    return Path(vault) / "sources" / "reels" / ".versions" / f"{shortcode}.v{version}.json"
+
+
+def dump_artifact(artifact: RawReelArtifact, write_version: int = ARTIFACT_SCHEMA_V2) -> str:
+    """Serialize for ``write_version`` 2 (today's format, V3-only fields left out) or 3 (Artifact V3)."""
+    if write_version >= ARTIFACT_SCHEMA_V3:
+        return upgrade_artifact_v3(artifact).model_dump_json(indent=2) + "\n"
+    exclude: dict[str, Any] = {name: True for name in V3_ARTIFACT_FIELDS}
+    exclude["evidence"] = {"__all__": set(V3_EVIDENCE_FIELDS)}
+    data = artifact.model_dump(mode="json", exclude=exclude)
+    if data.get("schema_version", 1) >= ARTIFACT_SCHEMA_V3:
+        data["schema_version"] = ARTIFACT_SCHEMA_V2
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def save_artifact(vault: Path, artifact: RawReelArtifact, *, write_version: int = ARTIFACT_SCHEMA_V2) -> Path:
     path = artifact_path(vault, artifact.shortcode)
-    atomic_write_text(path, artifact.model_dump_json(indent=2) + "\n")
+    if write_version >= ARTIFACT_SCHEMA_V3 and path.is_file():
+        try:
+            old_version = int(json.loads(path.read_text(encoding="utf-8")).get("schema_version") or 1)
+        except (OSError, ValueError, AttributeError):
+            old_version = 1
+        backup = artifact_backup_path(vault, artifact.shortcode, old_version)
+        if old_version < ARTIFACT_SCHEMA_V3 and not backup.exists():
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, backup)
+    atomic_write_text(path, dump_artifact(artifact, write_version))
     return path
 
 
@@ -487,7 +515,11 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     if ecfg.timed_segments:
         raw_subs, sub_lang = _fetch_subtitle_raw(info)
         subs = subtitle_to_text(raw_subs) if raw_subs else ""
-        timed = parse_vtt_segments(raw_subs, language=sub_lang) if raw_subs else []
+        sub_timing = "vtt" if raw_subs.lstrip("\ufeff \n").startswith("WEBVTT") else "srt"
+        timed = [
+            seg.model_copy(update={"modality": "subtitle", "timing_source": sub_timing, "producer": "subtitles"})
+            for seg in (parse_vtt_segments(raw_subs, language=sub_lang) if raw_subs else [])
+        ]
     else:
         subs = _fetch_subtitles(info)
     if subs:
@@ -520,7 +552,9 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
                 art.steps_used.append(f"whisper:{source}")
                 timed = [
                     EvidenceSegment(id=f"aud-{i:04d}", source_type="audio", start_ms=start, end_ms=end, text=seg_text,
-                                    language=ecfg.whisper_language)
+                                    language=ecfg.whisper_language, modality="transcript",
+                                    timing_source="groq" if source == "groq" else "whisper", producer=source,
+                                    model=ecfg.groq_whisper_model if source == "groq" else ecfg.local_whisper_model)
                     for i, (start, end, seg_text) in enumerate(whisper_segments, start=1)
                 ]
             else:
@@ -547,7 +581,9 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
                     frame_notes = _timed_vision_notes(url, Path(tmp), art.duration, cfg, image_urls=image_urls)
                     notes = "\n".join(text for _pts, text in frame_notes)
                     visual = [
-                        EvidenceSegment(id=f"vis-{i:04d}", source_type="visual", start_ms=pts, end_ms=pts, text=text)
+                        EvidenceSegment(id=f"vis-{i:04d}", source_type="visual", start_ms=pts, end_ms=pts, text=text,
+                                        modality="visual", timing_source="decoder_pts" if pts is not None else "none",
+                                        frame_pts_ms=pts, producer="gemini", model=ecfg.vision_model)
                         for i, (pts, text) in enumerate(frame_notes, start=1)
                     ]
                 else:
@@ -561,6 +597,9 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     if timed or visual:
         art.evidence = _evidence_with_timed_segments(art, timed, visual)
     art.evidence = fuse_evidence(art)
+    # Artifact V3 provenance; only written when artifacts.write_version is 3.
+    art.source_id = source_id_for(shortcode)
+    art.run = new_extract_run(art, f"run_{int(time.time() * 1000):012x}{secrets.token_hex(7)}")
     return art
 
 

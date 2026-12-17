@@ -33,6 +33,7 @@ Published Python package: **0.1.5** (PyPI). Next Python release: **0.1.6** (rele
 | Retry with backoff and jitter for transient errors, then dead letter | Tested | `tests/test_queue_fencing.py` | Same `queue.fencing` switch |
 | Egress guard on subtitle and image downloads (no private, loopback or link-local targets) | Tested | `tests/test_egress.py` | Checked on every redirect hop; DNS rebinding not yet covered |
 | Timed transcript, subtitle and per-frame vision evidence (`extraction.timed_segments`) | Tested | `tests/test_timed_evidence.py` | Off by default; Groq timing and the Gemini JSON frame response not yet checked against the live APIs |
+| Artifact V3 (deterministic evidence ids, modality, timing source, run provenance) | Tested | `tests/test_artifact_v3.py` | `artifacts.write_version: 3` opt-in; V2 output byte-identical to 0.1.5 golden files |
 | Capture without an Obsidian vault (`library_path`) | Tested | `tests/test_library_path.py` | Note commands still need `vault_path` |
 | Artifact Schema V2 and `EvidenceSegment` | Implemented, experimental | `tests/test_e2e_m3_extraction_v2.py` | May change before it is declared stable |
 | Timestamped evidence from subtitles | Implemented for local media only | `tests/test_e2e_m3_extraction_v2.py` | The URL extractor still flattens subtitles (M3) |

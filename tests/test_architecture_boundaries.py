@@ -78,8 +78,10 @@ def internal_imports(path: Path, root: Path = PKG) -> set[str]:
                 target = node.module.removeprefix("reels_wiki").lstrip(".")
             else:
                 continue
-            if node.module is None:
-                found.update(f"{target}.{a.name}".lstrip(".") for a in node.names)
+            if node.module is None and not target:
+                found.add("__init__")  # ``from .. import __version__``: a name from the package root
+            elif node.module is None:
+                found.update(f"{target}.{a.name}" for a in node.names)
             else:
                 found.add(target)
         elif isinstance(node, ast.Import):
