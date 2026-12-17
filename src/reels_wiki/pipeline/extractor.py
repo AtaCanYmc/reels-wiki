@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,8 @@ from ..knowledge.evidence import fuse_evidence, new_extract_run, parse_vtt_segme
 from ..prompts import render_prompt
 
 GROQ_MAX_BYTES = 24 * 1024 * 1024
+# (producer, model) of the last routed vision/transcription call in this context, for evidence provenance.
+_ROUTED_PRODUCER: ContextVar[tuple[str, str] | None] = ContextVar("reels_wiki_routed_producer", default=None)
 _AUTH_HINTS = ("login", "log in", "cookies", "rate-limit", "rate limit", "empty media response", "private", "403", "401")
 _LOCAL_MODELS: dict[str, Any] = {}
 
@@ -328,9 +331,34 @@ def _transcribe_local(path: Path, cfg: ExtractionConfig, *, timed: bool = False)
     return text, (_timed_segments(segs) if timed else [])
 
 
+def _router(cfg: Config):
+    from ..providers.router import ModelRouter  # same layer; lazy so the legacy path never imports it
+
+    return ModelRouter(cfg)
+
+
+def _last_ok(router: Any) -> tuple[str, str]:
+    rec = next((c for c in reversed(router.calls) if c.ok), None)
+    return (rec.provider, rec.model) if rec else ("unknown", "unknown")
+
+
+def _transcribe_routed(audio: Path, tmp: Path, cfg: Config) -> tuple[str, str, list[TimedText]]:
+    """``ai.tasks.transcription``: any OpenAI-compatible ``/audio/transcriptions`` endpoint, with fallbacks."""
+    ecfg = cfg.extraction
+    if audio.stat().st_size > GROQ_MAX_BYTES:  # most hosted endpoints cap uploads at 25 MB
+        audio = _compress_audio(audio, tmp, ecfg)
+    router = _router(cfg)
+    resp = router.transcribe(audio, language=ecfg.whisper_language, timed=ecfg.timed_segments)
+    producer = _last_ok(router)
+    _ROUTED_PRODUCER.set(producer)
+    return resp.text, producer[0], (_timed_segments(resp.segments) if ecfg.timed_segments else [])
+
+
 def _transcribe(url: str, tmp: Path, cfg: Config) -> tuple[str, str, list[TimedText]]:
     ecfg = cfg.extraction
     audio = _download(url, tmp, "bestaudio[ext=m4a]/bestaudio/best", ecfg)
+    if cfg.ai.tasks.transcription is not None:
+        return _transcribe_routed(audio, tmp, cfg)
     if ecfg.whisper_provider == "groq":
         if audio.stat().st_size > GROQ_MAX_BYTES:
             audio = _compress_audio(audio, tmp, ecfg)
@@ -374,6 +402,11 @@ def _download_images(image_urls: list[str], outdir: Path) -> list[Path]:
 
 
 def _vision_notes_from_frames(frames: list[Path], cfg: Config) -> str:
+    if cfg.ai.tasks.vision is not None:
+        router = _router(cfg)
+        resp = router.vision(render_prompt("vision_ocr.j2", n=len(frames)), [(None, f) for f in frames])
+        _ROUTED_PRODUCER.set(_last_ok(router))
+        return resp.text.strip()
     try:
         from google import genai
         from google.genai import types
@@ -435,7 +468,17 @@ def _parse_frame_notes(raw: str, n: int) -> list[tuple[int, str, str]]:
 
 
 def _vision_frame_notes(frames: list[tuple[Path, int | None]], cfg: Config) -> list[FrameNote]:
-    """One Gemini call over labelled frames F1..Fn returning structured notes per frame (decision D4)."""
+    """One vision call over labelled frames F1..Fn returning structured notes per frame (decision D4). Gemini SDK
+    by default; ``ai.tasks.vision`` routes it to any vision model."""
+    if cfg.ai.tasks.vision is not None:
+        router = _router(cfg)
+        labelled = [(f"F{i}", p) for i, (p, _pts) in enumerate(frames, start=1)]
+        resp = router.vision(render_prompt("vision_frames.j2", n=len(frames)), labelled, json_mode=True)
+        _ROUTED_PRODUCER.set(_last_ok(router))
+        raw = resp.text
+        start = min((i for i in (raw.find("["), raw.find("{")) if i >= 0), default=0)
+        parsed = _parse_frame_notes(raw[start:] or "[]", len(frames))
+        return [(frames[idx - 1][1], " ".join(t for t in (ocr, desc) if t)) for idx, ocr, desc in parsed if ocr or desc]
     try:
         from google import genai
         from google.genai import types
@@ -564,8 +607,11 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
 
     if want_audio:
         try:
+            _ROUTED_PRODUCER.set(None)
             with tempfile.TemporaryDirectory(prefix="reels-audio-") as tmp:
                 text, source, whisper_segments = _transcribe(url, Path(tmp), cfg)
+            routed = _ROUTED_PRODUCER.get()
+            speech_model = routed[1] if routed else ecfg.groq_whisper_model if source == "groq" else ecfg.local_whisper_model
             if text:
                 art.transcript, art.transcript_source = text, source
                 art.steps_used.append(f"whisper:{source}")
@@ -573,7 +619,7 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
                     EvidenceSegment(id=f"aud-{i:04d}", source_type="audio", start_ms=start, end_ms=end, text=seg_text,
                                     language=ecfg.whisper_language, modality="transcript",
                                     timing_source="groq" if source == "groq" else "whisper", producer=source,
-                                    model=ecfg.groq_whisper_model if source == "groq" else ecfg.local_whisper_model)
+                                    model=speech_model)
                     for i, (start, end, seg_text) in enumerate(whisper_segments, start=1)
                 ]
             else:
@@ -596,21 +642,23 @@ def extract_reel(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     if want_vision:
         image_urls = _extract_image_urls(info, ecfg.vision_frames)
         try:
+            _ROUTED_PRODUCER.set(None)
             with tempfile.TemporaryDirectory(prefix="reels-video-") as tmp:
                 if ecfg.timed_segments:
                     frame_notes = _timed_vision_notes(url, Path(tmp), art.duration, cfg, image_urls=image_urls)
                     notes = "\n".join(text for _pts, text in frame_notes)
+                    vproducer, vmodel = _ROUTED_PRODUCER.get() or ("gemini", ecfg.vision_model)
                     visual = [
                         EvidenceSegment(id=f"vis-{i:04d}", source_type="visual", start_ms=pts, end_ms=pts, text=text,
                                         modality="visual", timing_source="decoder_pts" if pts is not None else "none",
-                                        frame_pts_ms=pts, producer="gemini", model=ecfg.vision_model)
+                                        frame_pts_ms=pts, producer=vproducer, model=vmodel)
                         for i, (pts, text) in enumerate(frame_notes, start=1)
                     ]
                 else:
                     notes = _vision_notes(url, Path(tmp), art.duration, cfg, image_urls=image_urls)
             if notes:
                 art.visual_notes = notes
-                art.steps_used.append("vision:gemini")
+                art.steps_used.append(f"vision:{(_ROUTED_PRODUCER.get() or ('gemini',))[0]}")
         except Exception as exc:  # noqa: BLE001
             art.warnings.append(f"vision fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
         _lap("vision")

@@ -28,6 +28,7 @@ from ..storage.sqlite_queue import LATEST_SCHEMA_VERSION, QUEUE_DB_REL, SQLiteQu
 STUDIO_ASSETS: dict[str, str] = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
+    "ai.js": "text/javascript; charset=utf-8",
     "config.js": "text/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
 }
@@ -311,8 +312,13 @@ def system_providers(cfg: Config) -> dict[str, Any]:
             "vision": {"enabled": False, "provider": "fixture", "model": None, "frames": 0, "ready": True},
             "paid_calls_possible": False,
         }
+    from ..providers.router import routing_status
+
+    routing = routing_status(cfg)
+    routed_paid = any(not e.get("local") and e.get("ready") for r in routing.values() for e in r["chain"])
     return {
         "mock": mock,
+        "routing": routing,
         "synthesis": synthesis,
         "transcription": {
             "enabled": ext.enable_whisper_fallback,
@@ -328,7 +334,8 @@ def system_providers(cfg: Config) -> dict[str, Any]:
             "ready": bool(gemini and _importable("google.genai")),
         },
         "paid_calls_possible": bool(
-            (syn.provider in ("groq", "gemini") and ready[syn.provider])
+            routed_paid
+            or (syn.provider in ("groq", "gemini") and ready[syn.provider])
             or (ext.enable_whisper_fallback and ext.whisper_provider == "groq" and groq)
             or (ext.enable_vision_fallback and gemini)
         ),

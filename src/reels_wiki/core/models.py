@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_serializer, model_validator
 
 ARTIFACT_SCHEMA_VERSION = 1
 ARTIFACT_SCHEMA_V2 = 2
@@ -50,6 +50,21 @@ class SynthesisMetrics(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     retries: int = 0
+    # BYOK telemetry (optional, so artifacts written before it still load).
+    task: str | None = None
+    latency_ms: int = 0
+    calls: int = 0
+    # Redacted, one line per failed provider in the chain (a fallback that succeeded keeps the earlier errors).
+    errors: list[str] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_telemetry(self, handler):
+        # Artifacts written without BYOK telemetry stay byte-identical to the format before it.
+        data = handler(self)
+        for key, empty in (("task", None), ("latency_ms", 0), ("calls", 0), ("errors", [])):
+            if key in data and data[key] == empty:
+                del data[key]
+        return data
 
 
 class EvidenceSegment(BaseModel):

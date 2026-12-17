@@ -78,6 +78,13 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `folder_prompts` | `{}` | Mapping of folder names (e.g. `tools`, `learning`) to synthesis guidance appended to the prompt |
 | `contract` | `atomic` | `atomic` uses the note prompt. `knowledge` uses the evidence-id contract: the model cites numbered evidence (E1, E2, ...) and never writes quotes or times; items are validated, rejections logged, and the note is built from the items. Items are stored only with `library.enabled: true` |
 
+## AI Providers and Models (`ai:`)
+
+Optional. Named provider connections (`ai.providers`) and a model with fallbacks per task (`ai.tasks.synthesis`,
+`extraction`, `vision`, `transcription`, `embeddings`, `classification`, `reranking`). Any OpenAI-compatible API or
+local server works; keys are referenced by `api_key_env` and stored in `.env`. A task left unset keeps the
+`synthesis:` and `extraction:` settings above. See [Providers: any provider, your own key](providers.md#5-any-provider-your-own-key-ai).
+
 ## Top-Level Vault & HTTP Options
 
 | Top-Level Key | Default | Description |

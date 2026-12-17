@@ -40,6 +40,21 @@ synthesis:
   max_input_chars: 12000
   contract: atomic           # knowledge = evidence-id extraction (cited items, stored in the library)
 
+# Any provider, your own key (optional). Unset tasks keep the synthesis:/extraction: settings above.
+# Model references are provider:model_id; presets (openrouter, qwen, openai, groq, gemini, mistral, deepseek,
+# together, ollama, lmstudio, vllm) need no providers entry. Keys go in .env, never here. See docs/providers.md.
+# ai:
+#   providers:
+#     mylab:
+#       base_url: http://127.0.0.1:8000/v1
+#       api_key_env: MYLAB_API_KEY
+#   tasks:
+#     synthesis:
+#       model: openrouter:qwen/qwen3-235b-a22b
+#       fallbacks: [groq:openai/gpt-oss-120b, ollama:llama3.1:8b]
+#     vision:
+#       model: openai:gpt-4o-mini
+
 artifacts:
   write_version: 2           # 3 writes Artifact V3 (deterministic evidence ids, provenance); keeps a pre-V3 copy
 

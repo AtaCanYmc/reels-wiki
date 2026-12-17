@@ -80,6 +80,10 @@ def record_knowledge(
             "stage": "synthesize", "keep": result.keep, "needs_review": result.needs_review, "skip_reason": result.skip_reason,
             "provider": metrics.provider if metrics else None, "model": metrics.model if metrics else None,
             "retries": metrics.retries if metrics else 0, **({"ms": duration_ms} if duration_ms is not None else {}),
+            # BYOK telemetry: model latency, call count, tokens and the redacted errors of models that failed before.
+            **({"task": metrics.task, "model_latency_ms": metrics.latency_ms, "calls": metrics.calls,
+                "tokens_in": metrics.prompt_tokens, "tokens_out": metrics.completion_tokens,
+                **({"errors": metrics.errors[:5]} if metrics.errors else {})} if metrics and metrics.task else {}),
         }]
         conn.execute(
             "INSERT INTO processing_runs (run_id, source_id, parent_run_id, kind, status, pipeline_version, contract_version, "

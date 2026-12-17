@@ -13,6 +13,7 @@ import yaml
 from dotenv import load_dotenv
 from rich.prompt import Confirm, Prompt
 
+from ..core.ai_config import AIConfig
 from ..core.config import Config, ConfigError, load_config
 from ..core.models import AtomicNoteSynthesis, RawReelArtifact
 from ..core.utils import atomic_write_text
@@ -306,9 +307,20 @@ def run_doctor(cfg: Config) -> dict[str, Any]:
 
     groq_set = bool(getattr(cfg, "groq_api_key", None) or os.getenv("GROQ_API_KEY"))
     gemini_set = bool(getattr(cfg, "gemini_api_key", None) or os.getenv("GEMINI_API_KEY"))
-    primary = cfg.synthesis.provider
-    fallback = cfg.synthesis.fallback_provider
+    primary: str = cfg.synthesis.provider
+    fallback: str | None = cfg.synthesis.fallback_provider
     api_ok = bool((primary == "groq" and groq_set) or (primary == "gemini" and gemini_set) or primary == "ollama")
+    # BYOK: a routed synthesis/extraction task replaces the legacy primary; it is ready when any model in its chain is.
+    from ..providers.router import routing_status
+
+    routes = routing_status(cfg) if isinstance(getattr(cfg, "ai", None), AIConfig) else {}
+    main_task = "extraction" if (getattr(cfg.synthesis, "contract", "atomic") == "knowledge" or not getattr(cfg, "has_vault", True)) \
+        else "synthesis"
+    if routes and (routes[main_task]["routed"] or routes["synthesis"]["routed"]):
+        route = routes[main_task] if routes[main_task]["routed"] else routes["synthesis"]
+        api_ok = bool(route["ready"])
+        primary = route["chain"][0]["ref"]
+        fallback = ", ".join(e["ref"] for e in route["chain"][1:]) or None
 
     vault_dir = Path(cfg.vault_path)
     vault_exists = vault_dir.is_dir()
@@ -331,6 +343,7 @@ def run_doctor(cfg: Config) -> dict[str, Any]:
             "fallback_provider": fallback,
             "groq_configured": groq_set,
             "gemini_configured": gemini_set,
+            "routes": {t: r for t, r in routes.items() if r["routed"]},
         },
         "vault": {
             "ok": vault_writable,

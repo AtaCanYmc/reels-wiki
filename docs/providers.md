@@ -1,8 +1,11 @@
 [Back to Documentation](README.md)
 
-# Providers Guide (Groq, Gemini, Ollama)
+# Providers Guide (Groq, Gemini, Ollama and any OpenAI-compatible API)
 
 How to obtain API keys, discover supported models, and configure extraction and synthesis providers in `reels-wiki`.
+Sections 1 to 3 describe the built-in settings. Section 5 describes the provider-independent `ai:` layer: bring your
+own key for OpenRouter, Qwen, OpenAI, Mistral, DeepSeek, Together, LM Studio, vLLM or any OpenAI-compatible
+endpoint, with a model per task and fallbacks.
 
 ## Overview
 
@@ -119,3 +122,108 @@ Validate API key presence, vault permissions, `ffmpeg`, and Instagram cookies:
 reels-sync doctor
 reels-sync --json doctor
 ```
+
+---
+
+## 5. Any Provider, Your Own Key (`ai:`)
+
+The `ai:` section of `config.yaml` connects any OpenAI-compatible cloud API or local inference server and picks a
+model per task. Nothing in it names a vendor SDK, and nothing in the core changes when you add a provider. Every
+task you leave unset keeps the `synthesis.*` and `extraction.*` behaviour above. The Studio's **AI providers** page
+and the Setup Wizard's **Other** choice edit the same settings. The design is recorded in
+[ADR-003](adr/adr-003-byok-provider-layer.md).
+
+### Model references
+
+A model is written `provider:model_id` and split at the first colon, so `openrouter:qwen/qwen3-235b-a22b`,
+`ollama:llama3.1:8b` and `mylab:my-model` all work. `provider` is a key of `ai.providers` or one of the built-in
+presets below, which work without an `ai.providers` entry.
+
+| Preset | Base URL | Key variable |
+| :--- | :--- | :--- |
+| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` |
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `qwen` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` |
+| `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` |
+| `deepseek` | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
+| `together` | `https://api.together.xyz/v1` | `TOGETHER_API_KEY` |
+| `ollama` | `synthesis.ollama_base_url` (default `http://localhost:11434/v1`) | none |
+| `lmstudio` | `http://localhost:1234/v1` | none |
+| `vllm` | `http://localhost:8000/v1` | none |
+
+### Tasks
+
+| Task | Used by | When unset |
+| :--- | :--- | :--- |
+| `synthesis` | the atomic note (`synthesis.contract: atomic`) | `synthesis.provider` and `fallback_provider` |
+| `extraction` | evidence-cited knowledge items (`contract: knowledge`, or no vault) | the `synthesis` task, then `synthesis.provider` |
+| `vision` | frame and carousel reading | Gemini SDK with `extraction.vision_model` |
+| `transcription` | speech to text via `/audio/transcriptions` | `extraction.whisper_provider` |
+| `embeddings`, `classification`, `reranking` | the router API for integrations; the built-in search does not use them yet | not used |
+
+Each task takes `model`, `fallbacks` (tried in order), `temperature`, `max_output_tokens`, `params` (extra body
+parameters) and `on_overflow`: `fallback` (default: a prompt over the model's context window moves to the next
+model), `truncate` (cut the end of the input to fit) or `error`.
+
+### Example
+
+```yaml
+ai:
+  providers:
+    openrouter:
+      headers: {X-Title: reels-wiki}          # non-secret headers only
+      params: {provider: {sort: throughput}}   # OpenRouter-specific body parameter
+    mylab:                                     # a self-hosted vLLM behind a gateway
+      base_url: https://llm.example.internal/v1
+      api_key_env: MYLAB_API_KEY
+      models:
+        my-model: {context_window: 32768, vision: false}
+    azure:
+      base_url: https://my-resource.openai.azure.com/openai/v1
+      api_key_env: AZURE_OPENAI_API_KEY
+      auth: header
+      auth_header: api-key
+  tasks:
+    synthesis:
+      model: openrouter:qwen/qwen3-235b-a22b
+      fallbacks: [groq:openai/gpt-oss-120b, ollama:llama3.1:8b]
+    vision:
+      model: openai:gpt-4o-mini
+    transcription:
+      model: groq:whisper-large-v3-turbo
+```
+
+```env
+OPENROUTER_API_KEY=...
+MYLAB_API_KEY=...
+```
+
+### Keys and safety
+
+- `api_key_env` names an environment variable ending in `_API_KEY`, `_KEY`, `_TOKEN` or `_SECRET`. A key in YAML,
+  a credential-looking header (`Authorization`, `x-api-key`, `api-key`) or credentials in a URL are rejected.
+- Keys live in the `.env` beside `config.yaml` (written with mode 600 by the Studio and the wizard, after a backup)
+  or in the environment. The API reports only whether a key is set; error messages and logs are redacted.
+- Redirects are not followed, so a key is never forwarded to another host.
+
+### Capabilities, limits and fallbacks
+
+Capabilities (chat, JSON mode, vision, embeddings, transcription, rerank, context window) are detected from the
+provider's `/models` metadata, then the model name, then the preset. Set them under `ai.providers.<name>.models.<model>`
+or `ai.providers.<name>.capabilities` when detection is wrong. A model that rejects `response_format` is asked again
+without it, and that is remembered. A rejected key, an unknown model, a context overflow or an unsupported image
+input moves to the next fallback at once; rate limits, 5xx and network errors are retried first.
+
+### Processing logs
+
+Every model call logs one line on `reels_wiki.ai` with task, provider, model, latency, tokens in and out, the
+fallback position and, on failure, the error class and a redacted message. Synthesis runs record the same in the
+artifact's `synthesis_metrics` (`task`, `latency_ms`, `calls`, `errors`) and in the library's processing-run stages.
+Set `ai.log_calls: false` to turn the per-call lines off. Prompts are never logged.
+
+### Optional LiteLLM
+
+For a provider with no OpenAI-compatible endpoint, `kind: litellm` routes it through LiteLLM. It is not installed
+with reels-wiki; install it yourself (`pip install litellm`) and pin a version you have reviewed.
