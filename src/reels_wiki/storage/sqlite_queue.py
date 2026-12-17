@@ -650,6 +650,31 @@ class SQLiteQueueStore:
                     conn.execute("ROLLBACK")
                 raise
 
+    def make_retry_due(self, shortcode: str, *, now_iso: str | None = None) -> bool:
+        """Sandbox helper (Studio S7): a ``pending`` job waiting for its retry time becomes due now.
+
+        Only ``next_attempt_at`` moves; attempts, epoch and history stay. Returns ``False`` when the job is not
+        waiting for a retry. Writes a ``retry_due`` event.
+        """
+        now = now_iso or utcnow_iso()
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    "UPDATE jobs SET next_attempt_at=? WHERE shortcode=? AND status='pending' AND next_attempt_at > ?",
+                    (now, shortcode, now),
+                )
+                if cur.rowcount != 1:
+                    conn.execute("ROLLBACK")
+                    return False
+                self._record_event(conn, shortcode, "retry_due", "pending", "sandbox: retry made due now", now)
+                conn.execute("COMMIT")
+                return True
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+
     def get_item(self, shortcode: str) -> QueueItem | None:
         if not self.exists():
             return None

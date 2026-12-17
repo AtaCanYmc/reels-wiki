@@ -288,6 +288,12 @@ def make_http_server(
             if route == "/v1/tasks" or route.startswith("/v1/tasks/"):
                 self._handle_tasks_get(route, qs)
                 return
+            if route == "/v1/sandbox/faults":
+                if not studio_api.sandbox_enabled(resolved_cfg):
+                    self._send_json(404, {"error": "Not found"})
+                    return
+                self._send_json(200, {"api_version": library_api.API_VERSION, **studio_api.sandbox_faults()})
+                return
             store = LibraryStore(library)
             if route == "/v1/stats":
                 self._send_json(200, {"api_version": library_api.API_VERSION, **queue_stats(vault=library)})
@@ -433,7 +439,8 @@ def make_http_server(
         def _handle_tasks_get(self, route: str, qs: dict[str, list[str]]) -> None:
             version = {"api_version": library_api.API_VERSION}
             if route == "/v1/tasks":
-                self._send_json(200, {**version, "write_api": resolved_cfg.http.write_api, **task_runner.list()})
+                self._send_json(200, {**version, "write_api": resolved_cfg.http.write_api,
+                                      "sandbox_tools": studio_api.sandbox_enabled(resolved_cfg), **task_runner.list()})
                 return
             ok, since = self._parse_int(qs.get("since", [None])[0], "since", 0)
             if not ok:
@@ -449,7 +456,11 @@ def make_http_server(
             version = {"api_version": library_api.API_VERSION}
             is_requeue = route.startswith("/v1/queue/jobs/") and route.endswith("/requeue")
             is_review = route.startswith("/v1/library/items/") and route.endswith("/review")
-            if route not in ("/v1/captures", "/v1/tasks") and not (is_requeue or is_review):
+            is_sandbox = route.startswith("/v1/sandbox/")
+            if is_sandbox and not studio_api.sandbox_enabled(resolved_cfg):
+                self._send_json(404, {"error": "Not found"})  # fault injection never exists outside a mock sandbox
+                return
+            if route not in ("/v1/captures", "/v1/tasks") and not (is_requeue or is_review or is_sandbox):
                 self._send_json(404, {"error": "Not found"})
                 return
             if not self._authorized():
@@ -482,6 +493,9 @@ def make_http_server(
                 return
             if is_review:
                 self._review_item(unquote(route[len("/v1/library/items/"):-len("/review")]), data)
+                return
+            if is_sandbox:
+                self._sandbox_write(route, data)
                 return
             shortcode = unquote(route[len("/v1/queue/jobs/"):-len("/requeue")])
             ok, epoch = self._parse_int(data.get("expected_epoch"), "expected_epoch", None)
@@ -528,6 +542,30 @@ def make_http_server(
                 self._send_json(400, {**version, "error": str(exc)})
                 return
             self._send_json(200, library_api.get_item(store, item_id) or version)
+
+        def _sandbox_write(self, route: str, data: dict[str, Any]) -> None:
+            """Studio S7: scripted faults and simulated lease expiry, only in a mock sandbox."""
+            version = {"api_version": library_api.API_VERSION}
+            try:
+                if route == "/v1/sandbox/faults":
+                    self._send_json(200, {**version, **studio_api.sandbox_script_fault(data)})
+                    return
+                for prefix, suffix, action in (("/v1/sandbox/leases/", "/expire", studio_api.sandbox_expire_lease),
+                                               ("/v1/sandbox/jobs/", "/retry-now", studio_api.sandbox_retry_now)):
+                    if route.startswith(prefix) and route.endswith(suffix) and len(route) > len(prefix + suffix):
+                        found = action(resolved_cfg, unquote(route[len(prefix):-len(suffix)]))
+                        if found is None:
+                            self._send_json(404, {**version, "error": "unknown job"})
+                        else:
+                            self._send_json(200, studio_api.redact_tree({**version, **found}))
+                        return
+            except studio_api.SandboxRefused as exc:
+                self._send_json(409, {**version, "error": str(exc)})
+                return
+            except ValueError as exc:
+                self._send_json(400, {**version, "error": str(exc)})
+                return
+            self._send_json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):

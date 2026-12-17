@@ -50,6 +50,24 @@
           <label class="inline"><input type="checkbox" id="q-reset"> Reset attempts</label>
           <span class="muted" id="q-requeue-note"></span>
         </form>
+        <div id="q-sandbox" class="box sandbox" hidden>
+          <h3>Sandbox: fault and lease injection</h3>
+          <p class="muted">Only in a mock sandbox. Scripted outcomes apply to this job's next extractions in this server process.</p>
+          <form id="q-fault" class="row" autocomplete="off">
+            <select id="q-fault-outcome" aria-label="Outcome">
+              <option value="retryable">Retryable failure</option><option value="permanent">Permanent failure</option><option value="slow">Slow extraction</option>
+            </select>
+            <label class="inline">Times <input id="q-fault-times" type="number" min="1" max="20" value="1" class="narrow"></label>
+            <label class="inline">Delay ms <input id="q-fault-delay" type="number" min="1" max="120000" value="15000" class="narrow"></label>
+            <button type="submit" data-write>Script</button>
+            <button type="button" id="q-fault-clear" data-write>Clear all</button>
+          </form>
+          <p id="q-faults" class="muted"></p>
+          <div class="row">
+            <button id="q-expire" data-write>Expire lease now</button>
+            <button id="q-retry-now" data-write>Make retry due now</button>
+          </div>
+        </div>
         <h3>Events</h3>
         <div id="q-events"></div>
       </div>

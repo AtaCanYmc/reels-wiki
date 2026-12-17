@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ..core.config import Config
 from ..core.models import EvidenceSegment, RawReelArtifact
@@ -156,8 +157,70 @@ def _generated(url: str, shortcode: str) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------------------------- fault script (Studio S7)
+FaultOutcome = Literal["retryable", "permanent", "slow"]
+FAULT_OUTCOMES: tuple[str, ...] = ("retryable", "permanent", "slow")
+MAX_FAULT_TIMES = 20
+MAX_FAULT_DELAY_MS = 120_000
+_faults_lock = threading.Lock()
+_faults: dict[str, list[dict[str, Any]]] = {}
+
+
+class ScriptedRetryableError(TimeoutError):
+    """A scripted transient failure: ``classify_error`` treats it like a timeout (retryable)."""
+
+
+class ScriptedPermanentError(ValueError):
+    """A scripted permanent failure."""
+
+
+def script_fault(shortcode: str, outcome: str, *, times: int = 1, delay_ms: int = 0) -> dict[str, Any]:
+    """Queue ``times`` scripted outcomes for the next extractions of ``shortcode`` (in this process only)."""
+    if outcome not in FAULT_OUTCOMES:
+        raise ValueError(f"unknown outcome {outcome!r}; expected one of {', '.join(FAULT_OUTCOMES)}")
+    if not shortcode or not isinstance(shortcode, str):
+        raise ValueError("a shortcode is required")
+    if not 1 <= int(times) <= MAX_FAULT_TIMES:
+        raise ValueError(f"'times' must be between 1 and {MAX_FAULT_TIMES}")
+    if outcome == "slow" and not 1 <= int(delay_ms) <= MAX_FAULT_DELAY_MS:
+        raise ValueError(f"'delay_ms' must be between 1 and {MAX_FAULT_DELAY_MS} for a slow outcome")
+    entry = {"outcome": outcome, "delay_ms": int(delay_ms) if outcome == "slow" else 0}
+    with _faults_lock:
+        _faults.setdefault(shortcode, []).extend(dict(entry) for _ in range(int(times)))
+    return scripted_faults()
+
+
+def scripted_faults() -> dict[str, list[dict[str, Any]]]:
+    with _faults_lock:
+        return {sc: [dict(e) for e in entries] for sc, entries in _faults.items() if entries}
+
+
+def clear_faults() -> None:
+    with _faults_lock:
+        _faults.clear()
+
+
+def _apply_fault(shortcode: str) -> None:
+    with _faults_lock:
+        queue = _faults.get(shortcode)
+        entry = queue.pop(0) if queue else None
+        if queue is not None and not queue:
+            _faults.pop(shortcode, None)
+    if entry is None:
+        return
+    if entry["outcome"] == "retryable":
+        raise ScriptedRetryableError(f"mock: scripted retryable failure for {shortcode}")
+    if entry["outcome"] == "permanent":
+        raise ScriptedPermanentError(f"mock: scripted permanent failure for {shortcode}")
+    time.sleep(entry["delay_ms"] / 1000)  # slow: the lease keeper keeps heartbeating meanwhile
+
+
 def fixture_artifact(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
-    """The artifact for ``shortcode`` from the configured fixtures folder, the bundled set, or a generated one."""
+    """The artifact for ``shortcode`` from the configured fixtures folder, the bundled set, or a generated one.
+
+    A fault scripted with :func:`script_fault` for this shortcode is applied first.
+    """
+    _apply_fault(shortcode)
     folder = cfg.mock.fixtures_path
     art: RawReelArtifact | None = None
     if folder is not None:
@@ -174,4 +237,7 @@ def fixture_artifact(url: str, shortcode: str, cfg: Config) -> RawReelArtifact:
     return art
 
 
-__all__ = ["BUNDLED", "bundled_urls", "fixture_artifact"]
+__all__ = [
+    "BUNDLED", "FAULT_OUTCOMES", "ScriptedPermanentError", "ScriptedRetryableError", "bundled_urls", "clear_faults",
+    "fixture_artifact", "script_fault", "scripted_faults",
+]
