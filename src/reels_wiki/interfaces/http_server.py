@@ -24,7 +24,7 @@ from ..pipeline.runner import process_queue, reprocess
 from ..storage.sqlite_queue import RequeueRefused
 from ..vault.digest import generate_digest
 from ..vault.search import search_vault
-from . import setup_service, studio_api
+from . import provider_service, setup_service, studio_api
 from .setup_service import SetupPaths
 from .task_runner import TaskBusy, TaskRunner
 
@@ -319,6 +319,9 @@ def make_http_server(
 
         def _handle_v1(self, route: str, qs: dict[str, list[str]]) -> None:
             """Read-only API v1 over the library (AR-7). The unversioned routes above are v0 and unchanged."""
+            if route.startswith("/v1/ai/"):
+                self._handle_ai_get(route, qs)
+                return
             if route.startswith("/v1/system/"):
                 self._handle_system(route, qs)
                 return
@@ -700,6 +703,97 @@ def make_http_server(
                 return
             self._send_json(404, {"error": "Not found"})
 
+        # ------------------------------------------------------------------ AI provider manager (BYOK)
+        def _handle_ai_get(self, route: str, qs: dict[str, list[str]]) -> None:
+            """Provider overview, ai: section and model discovery. Token checked by the caller. No key values."""
+            version = {"api_version": library_api.API_VERSION}
+            try:
+                if route == "/v1/ai/overview":
+                    payload = provider_service.ai_overview(resolved_cfg, paths)
+                elif route == "/v1/ai/config":
+                    payload = provider_service.read_ai_config(paths)
+                elif route.startswith("/v1/ai/providers/") and route.endswith("/models"):
+                    if resolved_cfg.mock.enabled:
+                        raise setup_service.SetupRefused("model discovery is off in mock mode: it makes no network calls")
+                    name = unquote(route[len("/v1/ai/providers/"):-len("/models")])
+                    refresh = (qs.get("refresh", ["0"])[0] or "0").lower() in ("1", "true", "yes")
+                    payload = provider_service.provider_models(resolved_cfg, name, refresh=refresh)
+                else:
+                    self._send_json(404, {"error": "Not found"})
+                    return
+            except setup_service.SetupError as exc:
+                self._send_json(exc.status, {**version, "error": redact_secrets(str(exc))})
+                return
+            except ConfigError as exc:
+                self._send_json(400, {**version, "error": redact_secrets(str(exc))[:500]})
+                return
+            self._send_json(200, studio_api.redact_tree({**version, **payload}))
+
+        def _handle_ai_post(self, route: str) -> None:
+            """Connection tests need the token and a loopback Origin. Saving the ai: section or a credential also
+            needs http.write_api and is refused in mock mode. Keys sent here are never echoed."""
+            version = {"api_version": library_api.API_VERSION}
+            writes = ("/v1/ai/config", "/v1/ai/credentials", "/v1/ai/credentials/remove")
+            if route not in ("/v1/ai/test", *writes):
+                self._send_json(404, {"error": "Not found"})
+                return
+            if not self._authorized():
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.strip().rstrip("/") not in self._local_origins():
+                self._send_json(403, {**version, "error": "AI provider routes accept only this server's own loopback origin"})
+                return
+            if route in writes and not self._write_allowed():
+                return
+            data = self._read_json_body()
+            if data is None:
+                return
+            try:
+                if route in writes and resolved_cfg.mock.enabled:
+                    raise setup_service.SetupRefused("the Studio is running a mock sandbox; provider settings are read-only here")
+                if route == "/v1/ai/test":
+                    draft, key, model = data.get("provider"), data.get("api_key"), data.get("model")
+                    result = provider_service.check_connection(
+                        resolved_cfg, str(data.get("name") or ""), draft=draft if isinstance(draft, dict) else None,
+                        api_key=key if isinstance(key, str) else None, model=model if isinstance(model, str) else None,
+                        deep=bool(data.get("deep", False)))
+                    self._send_json(200, studio_api.redact_tree({**version, **result}))
+                    return
+                if route == "/v1/ai/config":
+                    expected = data.get("expected_sha256")
+                    result = provider_service.save_ai_config(paths, data.get("ai"), dry_run=bool(data.get("dry_run", False)),
+                                                             expected_sha256=expected if isinstance(expected, str) else None)
+                    reload = result.pop("reload", None) if result.get("written") else None
+                elif route == "/v1/ai/credentials":
+                    result = provider_service.set_credential(paths, str(data.get("env") or ""), str(data.get("value") or ""))
+                    # Config holds GROQ/GEMINI keys loaded at start; every other provider reads its key per call.
+                    reload = {"config": True} if result["written"] and result["env"] in ("GROQ_API_KEY", "GEMINI_API_KEY") else None
+                else:
+                    result = provider_service.remove_credential(paths, str(data.get("env") or ""))
+                    reload = {"config": True} if result["written"] and result["env"] in ("GROQ_API_KEY", "GEMINI_API_KEY") else None
+                result.pop("reload", None)
+            except setup_service.SetupInvalid as exc:
+                self._send_json(400, {**version, "error": "invalid", "errors": exc.errors})
+                return
+            except setup_service.SetupConflict as exc:
+                self._send_json(409, {**version, "error": str(exc), "reason": exc.reason, "current_sha256": exc.current_sha256})
+                return
+            except setup_service.SetupError as exc:
+                self._send_json(exc.status, {**version, "error": redact_secrets(str(exc))})
+                return
+            except ConfigError as exc:
+                self._send_json(400, {**version, "error": redact_secrets(str(exc))[:500]})
+                return
+            server = self.server
+            reloading = bool(reload and getattr(server, "reloadable", False))
+            result["reloading"] = reloading
+            result["restart_required"] = bool(reload) and not reloading
+            self._send_json(200, studio_api.redact_tree({**version, **result}))
+            if reloading:
+                server.reload_request = reload  # type: ignore[attr-defined]
+                threading.Thread(target=server.shutdown, daemon=True).start()
+
         def do_POST(self) -> None:  # noqa: N802
             if not self._check_security_headers(reject_bad_origin=True):
                 return
@@ -709,6 +803,9 @@ def make_http_server(
                 return
             if setup_mode:
                 self._setup_required()
+                return
+            if post_route.startswith("/v1/ai/"):
+                self._handle_ai_post(post_route)
                 return
             if post_route.startswith("/v1/"):
                 self._handle_v1_write(post_route)

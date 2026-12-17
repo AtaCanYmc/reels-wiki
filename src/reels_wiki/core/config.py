@@ -11,6 +11,8 @@ import yaml
 from dotenv import find_dotenv, load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator, model_validator
 
+from .ai_config import AIConfig
+
 CONFIG_SCHEMA_VERSION = 1
 DEPRECATED_CONFIG_KEYS: dict[str, str] = {}
 
@@ -169,6 +171,8 @@ class Config(BaseModel):
     mock: MockConfig = Field(default_factory=lambda: MockConfig())
     # Studio S8: per-model token prices for run cost. Empty means every run costs 0.
     pricing: dict[str, ModelPrice] = Field(default_factory=dict)
+    # BYOK: named provider connections and per-task model routing. Empty keeps the synthesis.* / extraction.* behaviour.
+    ai: AIConfig = Field(default_factory=lambda: AIConfig(), description="Provider-independent AI providers and per-task models.")
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)

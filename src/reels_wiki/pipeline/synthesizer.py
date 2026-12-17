@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -16,7 +17,7 @@ from ..core.config import Config, ConfigError
 from ..core.exporter import NoteContext
 from ..core.knowledge import KnowledgeExtraction
 from ..core.models import AtomicNoteSynthesis, RawReelArtifact, SynthesisMetrics
-from ..core.utils import slugify
+from ..core.utils import redact_secrets, slugify
 from ..knowledge.extraction import (
     EvidenceChunk,
     EvidenceWindow,
@@ -27,6 +28,18 @@ from ..knowledge.extraction import (
     validate_chunk,
 )
 from ..prompts import render_prompt
+
+log = logging.getLogger("reels_wiki.ai")
+
+
+def log_metrics(metrics: SynthesisMetrics, cfg: Config) -> None:
+    """One processing-log line per finished synthesis/extraction: provider, model, latency, tokens, errors."""
+    if not cfg.ai.log_calls:
+        return
+    log.info("%s done provider=%s model=%s latency_ms=%d calls=%d tokens_in=%d tokens_out=%d retries=%d%s",
+             metrics.task or "synthesis", metrics.provider, metrics.model, metrics.latency_ms, metrics.calls,
+             metrics.prompt_tokens, metrics.completion_tokens, metrics.retries,
+             f" after_failures={len(metrics.errors)}: {' | '.join(metrics.errors)[:600]}" if metrics.errors else "")
 
 
 class SynthesisError(RuntimeError):
@@ -218,14 +231,21 @@ def register_provider(provider: BaseProvider) -> None:
     PROVIDERS[provider.name] = provider
 
 
-def provider_chain(cfg: Config) -> list[str]:
-    """Providers to try in order. Mock mode (Studio S3) uses only the mock provider and never a fallback."""
+def provider_chain(cfg: Config, task: str = "synthesis") -> list[str]:
+    """Providers to try in order. Mock mode (Studio S3) uses only the mock provider and never a fallback.
+
+    With ``ai.tasks.<task>`` configured (BYOK) the chain is that task's ``provider:model`` references; otherwise it
+    is the legacy ``synthesis.provider`` + ``synthesis.fallback_provider`` pair. ``extraction`` falls back to the
+    ``synthesis`` task's routing."""
     if cfg.mock.enabled:
         if "mock" not in PROVIDERS:
             from ..providers.mock import MockProvider  # same layer; imported lazily to avoid an import cycle
 
             register_provider(MockProvider())
         return ["mock"]
+    routed = getattr(cfg.ai.tasks, task, None) or (cfg.ai.tasks.synthesis if task == "extraction" else None)
+    if routed is not None:
+        return routed.chain()
     providers: list[str] = [cfg.synthesis.provider]
     if cfg.synthesis.fallback_provider and cfg.synthesis.fallback_provider != cfg.synthesis.provider:
         providers.append(cfg.synthesis.fallback_provider)
@@ -240,43 +260,72 @@ def parse_json_object(raw: str) -> dict:
     return json.loads(text[start : end + 1])
 
 
+def _is_routed(provider: str) -> bool:
+    """``provider:model`` references go through the BYOK router; bare names are legacy/registered providers."""
+    return ":" in provider and provider not in PROVIDERS
+
+
+def _provider_label(provider: str) -> str:
+    return provider.split(":", 1)[0] if _is_routed(provider) else provider
+
+
 def _provider_model(provider: str, cfg: Config) -> str | None:
+    if _is_routed(provider):
+        return provider.split(":", 1)[1]
     return getattr(cfg.synthesis, f"{provider}_model", None)
 
 
+def _resolve_impl(provider: str, cfg: Config, task: str) -> BaseProvider | Callable[[str, str, Config], str]:
+    if not _is_routed(provider):
+        cfg.require_key(provider)
+        return PROVIDERS[provider]
+    from ..providers.router import routed_provider  # same layer; lazy to avoid an import cycle
+
+    return routed_provider(cfg, provider, task)  # raises ConfigError now when the key is missing
+
+
 def _run_provider(provider: str, user: str, cfg: Config) -> tuple[AtomicNoteSynthesis, SynthesisMetrics]:
-    return _run_structured(provider, SYSTEM_PROMPT, user, cfg, AtomicNoteSynthesis.model_validate)
+    return _run_structured(provider, SYSTEM_PROMPT, user, cfg, AtomicNoteSynthesis.model_validate, task="synthesis")
 
 
 def _run_structured(
-    provider: str, system: str, user: str, cfg: Config, parse: Callable[[dict], T]
+    provider: str, system: str, user: str, cfg: Config, parse: Callable[[dict], T], *, task: str = "synthesis"
 ) -> tuple[T, SynthesisMetrics]:
     """Call ``provider`` until ``parse`` accepts its JSON, asking it to repair invalid replies."""
-    cfg.require_key(provider)
+    impl = _resolve_impl(provider, cfg, task)
     prompt: str = user
     last_err: Exception | None = None
     prompt_tokens = 0
     completion_tokens = 0
     total_tokens = 0
     retries = 0
-    impl = PROVIDERS[provider]
+    latency_ms = 0
+    calls = 0
     for attempt in range(1, cfg.synthesis.max_retries + 1):
         try:
             if isinstance(impl, BaseProvider):
                 impl.last_usage = {}
-            raw = impl(system, prompt, cfg)
+            calls += 1
+            started = time.perf_counter()
+            try:
+                raw = impl(system, prompt, cfg)
+            finally:
+                latency_ms += round((time.perf_counter() - started) * 1000)
             usage = impl.last_usage if isinstance(impl, BaseProvider) else {}
             prompt_tokens += int(usage.get("prompt_tokens", 0))
             completion_tokens += int(usage.get("completion_tokens", 0))
             total_tokens += int(usage.get("total_tokens", 0))
             parsed = parse(parse_json_object(raw))
             metrics = SynthesisMetrics(
-                provider=provider,
+                provider=_provider_label(provider),
                 model=_provider_model(provider, cfg),
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 total_tokens=total_tokens,
                 retries=retries,
+                task=task,
+                latency_ms=latency_ms,
+                calls=calls,
             )
             return parsed, metrics
         except (ValidationError, json.JSONDecodeError, ValueError) as exc:
@@ -290,7 +339,11 @@ def _run_structured(
             retries += 1
             if attempt < cfg.synthesis.max_retries:
                 time.sleep(min(2 ** attempt, 20))
-    raise SynthesisError(f"{provider} failed after {cfg.synthesis.max_retries} attempts: {last_err}")
+    raise SynthesisError(redact_secrets(f"{provider} failed after {cfg.synthesis.max_retries} attempts: {last_err}"))
+
+
+def _chain_error(provider: str, exc: Exception) -> str:
+    return redact_secrets(str(exc) if provider in str(exc) else f"{provider}: {exc}")[:400]
 
 
 # ---------------------------------------------------------------------- normalisation
@@ -344,7 +397,7 @@ def _extract_chunk(provider: str, artifact: RawReelArtifact, chunk: EvidenceChun
 
     token = _RESPONSE_SCHEMA.set(KnowledgeExtraction.model_json_schema())
     try:
-        raw, metrics = _run_structured(provider, KNOWLEDGE_SYSTEM_PROMPT, user, cfg, parse)
+        raw, metrics = _run_structured(provider, KNOWLEDGE_SYSTEM_PROMPT, user, cfg, parse, task="extraction")
     finally:
         _RESPONSE_SCHEMA.reset(token)
     validate_chunk(raw, chunk, window, result)
@@ -354,11 +407,12 @@ def _extract_chunk(provider: str, artifact: RawReelArtifact, chunk: EvidenceChun
 def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[KnowledgeResult, SynthesisMetrics]:
     """Run the evidence-id contract over every evidence chunk with provider fallback (KN-1)."""
     window = build_evidence_window(artifact, cfg.synthesis.max_input_chars)
-    providers = provider_chain(cfg)
+    providers = provider_chain(cfg, "extraction")
     errors: list[str] = []
     for provider in providers:
         result = KnowledgeResult(source_id=window.source_id)
-        total = SynthesisMetrics(provider=provider, model=_provider_model(provider, cfg))
+        total = SynthesisMetrics(provider=_provider_label(provider), model=_provider_model(provider, cfg), task="extraction",
+                                 errors=list(errors))
         try:
             for chunk in window.chunks:
                 m = _extract_chunk(provider, artifact, chunk, window, result, cfg)
@@ -366,9 +420,17 @@ def extract_knowledge(artifact: RawReelArtifact, cfg: Config) -> tuple[Knowledge
                 total.completion_tokens += m.completion_tokens
                 total.total_tokens += m.total_tokens
                 total.retries += m.retries
+                total.latency_ms += m.latency_ms
+                total.calls += m.calls
+            log_metrics(total, cfg)
             return finalize(result), total
         except (SynthesisError, ConfigError) as exc:
-            errors.append(str(exc))
+            errors.append(_chain_error(provider, exc))
+            if cfg.ai.log_calls:
+                log.warning("model failed provider=%s model=%s error=%s: %s", _provider_label(provider), _provider_model(provider, cfg),
+                            getattr(exc, "code", type(exc).__name__), errors[-1])
+            if getattr(exc, "stop_chain", False):
+                break
     raise SynthesisError(" | ".join(errors))
 
 
@@ -400,13 +462,20 @@ def _synthesize(artifact: RawReelArtifact, ctx: NoteContext, cfg: Config) -> Ato
         cfg.synthesis.max_input_chars,
         folder_prompts=cfg.synthesis.folder_prompts,
     )
-    providers = provider_chain(cfg)
+    providers = provider_chain(cfg, "synthesis")
     errors: list[str] = []
     for provider in providers:
         try:
             syn, metrics = _run_provider(provider, user, cfg)
+            metrics.errors = list(errors)
             artifact.synthesis_metrics = metrics
+            log_metrics(metrics, cfg)
             return normalize_synthesis(syn, ctx, artifact)
         except (SynthesisError, ConfigError) as exc:
-            errors.append(str(exc))
+            errors.append(_chain_error(provider, exc))
+            if cfg.ai.log_calls:
+                log.warning("model failed provider=%s model=%s error=%s: %s", _provider_label(provider), _provider_model(provider, cfg),
+                            getattr(exc, "code", type(exc).__name__), errors[-1])
+            if getattr(exc, "stop_chain", False):
+                break
     raise SynthesisError(" | ".join(errors))

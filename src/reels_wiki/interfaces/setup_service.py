@@ -93,12 +93,18 @@ class StorageDraft(BaseModel):
 class ProvidersDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    synthesis: Literal["groq", "gemini", "ollama"] = "groq"
+    # "custom": any OpenAI-compatible cloud or local endpoint (BYOK), written to the ai: section.
+    synthesis: Literal["groq", "gemini", "ollama", "custom"] = "groq"
     fallback: Literal["none", "groq", "gemini", "ollama"] = "none"
     whisper: Literal["groq", "local", "off"] = "groq"
     vision: bool = False
     ollama_base_url: str = "http://localhost:11434/v1"
     ollama_model: str = "llama3.1:8b"
+    custom_name: str = "custom"
+    custom_preset: str | None = None
+    custom_base_url: str = ""
+    custom_model: str = ""
+    custom_api_key_env: str = ""
 
 
 class IntegrationsDraft(BaseModel):
@@ -118,6 +124,8 @@ class SecretsDraft(BaseModel):
     gemini_api_key: str | None = None
     telegram_bot_token: str | None = None
     telegram_allowed_chat_id: str | None = None
+    # Key for the "custom" provider; stored in .env under the provider's api_key_env.
+    custom_api_key: str | None = None
 
 
 class SetupDraft(BaseModel):
@@ -129,6 +137,8 @@ class SetupDraft(BaseModel):
     integrations: IntegrationsDraft = Field(default_factory=IntegrationsDraft)
     secrets: SecretsDraft = Field(default_factory=SecretsDraft)
     sandbox_path: str | None = None
+    # The config's ai: section, carried through the wizard so saving never drops providers set up elsewhere.
+    ai: dict[str, Any] | None = None
 
 
 def parse_draft(data: Any) -> SetupDraft:
@@ -241,6 +251,9 @@ def credential_requirements(providers: ProvidersDraft, paths: SetupPaths, secret
 
     if providers.synthesis in ("groq", "gemini"):
         need(f"{providers.synthesis.upper()}_API_KEY", True, f"{providers.synthesis} writes the notes and items")
+    custom_env = _custom_key_env(providers)
+    if custom_env:
+        need(custom_env, True, f"{providers.custom_name or 'custom'} writes the notes and items")
     if providers.fallback in ("groq", "gemini") and providers.fallback != providers.synthesis:
         need(f"{providers.fallback.upper()}_API_KEY", False, f"{providers.fallback} is the fallback provider")
     if providers.whisper == "groq":
@@ -252,13 +265,38 @@ def credential_requirements(providers: ProvidersDraft, paths: SetupPaths, secret
         need("TELEGRAM_ALLOWED_CHAT_ID", False, "the one chat the bot accepts")
     draft_values = {"GROQ_API_KEY": s.groq_api_key, "GEMINI_API_KEY": s.gemini_api_key,
                     "TELEGRAM_BOT_TOKEN": s.telegram_bot_token, "TELEGRAM_ALLOWED_CHAT_ID": s.telegram_allowed_chat_id}
+    if custom_env:
+        draft_values[custom_env] = s.custom_api_key
     for entry in needs.values():
         entry["set"] = _secret_present(paths, entry["key"], draft_values.get(entry["key"]))
     return sorted(needs.values(), key=lambda e: (not e["required"], e["key"]))
 
 
+def _custom_key_env(providers: ProvidersDraft) -> str | None:
+    """The variable the "custom" provider reads its key from; ``None`` for keyless local servers."""
+    if providers.synthesis != "custom":
+        return None
+    from ..core.ai_config import PRESETS
+    from .provider_service import wizard_key_env
+
+    preset = PRESETS.get(providers.custom_preset or providers.custom_name or "")
+    if not providers.custom_api_key_env.strip() and preset is not None and preset.api_key_env is None:
+        return None
+    if not providers.custom_api_key_env.strip() and preset is None and _is_local_url(providers.custom_base_url):
+        return None
+    return wizard_key_env(providers.custom_name or "custom", providers.custom_preset, providers.custom_api_key_env.strip() or None)
+
+
+def _is_local_url(url: str) -> bool:
+    m = re.match(r"https?://([^/:]+|\[[^\]]+\])", (url or "").strip())
+    return m is not None and m.group(1).strip("[]") in ("localhost", "127.0.0.1", "::1")
+
+
 def _validate_secrets(secrets: SecretsDraft) -> list[dict[str, str]]:
     errors = []
+    key = secrets.custom_api_key
+    if key and key.strip() and not re.fullmatch(r"[A-Za-z0-9_\-.:/+=~]{8,2048}", key.strip()):
+        errors.append({"field": "secrets.custom_api_key", "message": "does not look like a key (no spaces or quotes)"})
     for field in ("groq_api_key", "gemini_api_key", "telegram_bot_token"):
         value = getattr(secrets, field)
         if value and value.strip() and not _SECRET_VALUE_RE.fullmatch(value.strip()):
@@ -310,13 +348,36 @@ def build_config(draft: SetupDraft) -> tuple[dict[str, Any], list[dict[str, str]
         extraction["whisper_provider"] = pv.whisper
     synthesis: dict[str, Any] = {"provider": pv.synthesis,
                                  "fallback_provider": None if pv.fallback in ("none", pv.synthesis) else pv.fallback}
+    ai: dict[str, Any] | None = dict(draft.ai) if draft.ai else None
+    if pv.synthesis == "custom":
+        from ..core.ai_config import PRESETS, PROVIDER_NAME_RE
+        from .provider_service import wizard_ai_section
+
+        name = (pv.custom_name or "custom").strip().lower()
+        preset = (pv.custom_preset or "").strip() or (name if name in PRESETS else None)
+        if not PROVIDER_NAME_RE.fullmatch(name):
+            errors.append({"field": "providers.custom_name", "message": "lowercase letters, digits, - and _, starting with a letter"})
+        if preset is not None and preset not in PRESETS:
+            errors.append({"field": "providers.custom_preset", "message": "unknown preset"})
+        if preset is None and not pv.custom_base_url.strip():
+            errors.append({"field": "providers.custom_base_url", "message": "enter the API base URL (or choose a preset)"})
+        if not pv.custom_model.strip():
+            errors.append({"field": "providers.custom_model", "message": "enter the model id"})
+        # The legacy keys stay at their defaults; ai.tasks.synthesis takes precedence over them.
+        synthesis = {}
+        ai = wizard_ai_section(ai, name=name, preset=preset, base_url=pv.custom_base_url.strip() or None,
+                               model=pv.custom_model.strip(), api_key_env=pv.custom_api_key_env.strip() or None,
+                               fallback=pv.fallback, ollama_model=pv.ollama_model.strip() or "llama3.1:8b")
     if "ollama" in (pv.synthesis, pv.fallback):
         if not re.fullmatch(r"https?://[^\s/]+(?:/[^\s]*)?", pv.ollama_base_url.strip()):
             errors.append({"field": "providers.ollama_base_url", "message": "must be an http:// or https:// URL"})
         synthesis["ollama_base_url"] = pv.ollama_base_url.strip()
         synthesis["ollama_model"] = pv.ollama_model.strip() or "llama3.1:8b"
     data["extraction"] = extraction
-    data["synthesis"] = synthesis
+    if synthesis:
+        data["synthesis"] = synthesis
+    if ai:
+        data["ai"] = ai
     if draft.integrations.studio_write_api:
         data["http"] = {"write_api": True}
     if draft.integrations.mcp_write_tools:
@@ -395,15 +456,32 @@ def draft_from_config(cfg: Config) -> dict[str, Any]:
     else:
         storage = {"kind": "library", "library_path": str(cfg.library_root), "notes_path": None, "library_enabled": True}
     syn, ext = cfg.synthesis, cfg.extraction
+    providers: dict[str, Any] = {
+        "synthesis": syn.provider if syn.provider in ("groq", "gemini", "ollama") else "groq",
+        "fallback": syn.fallback_provider if syn.fallback_provider in ("groq", "gemini", "ollama") else "none",
+        "whisper": ext.whisper_provider if ext.enable_whisper_fallback else "off",
+        "vision": ext.enable_vision_fallback, "ollama_base_url": syn.ollama_base_url, "ollama_model": syn.ollama_model,
+    }
+    routed = cfg.ai.tasks.synthesis
+    if routed is not None:
+        from ..core.ai_config import split_model_ref
+
+        name, model = split_model_ref(routed.model)
+        prov = cfg.ai.providers.get(name)
+        providers.update(synthesis="custom", fallback="none", custom_name=name, custom_model=model,
+                         custom_preset=(prov.preset if prov else None) or None,
+                         custom_base_url=(prov.base_url if prov else None) or "",
+                         custom_api_key_env=(prov.api_key_env if prov else None) or "")
+        for ref in routed.fallbacks[:1]:
+            fb = split_model_ref(ref)[0]
+            if fb in ("groq", "gemini", "ollama"):
+                providers["fallback"] = fb
+    ai_section = cfg.ai.model_dump(mode="json", exclude_defaults=True)
     return SetupDraft.model_validate({
         "mode": "advanced",
         "storage": storage,
-        "providers": {
-            "synthesis": syn.provider if syn.provider in ("groq", "gemini", "ollama") else "groq",
-            "fallback": syn.fallback_provider if syn.fallback_provider in ("groq", "gemini", "ollama") else "none",
-            "whisper": ext.whisper_provider if ext.enable_whisper_fallback else "off",
-            "vision": ext.enable_vision_fallback, "ollama_base_url": syn.ollama_base_url, "ollama_model": syn.ollama_model,
-        },
+        "providers": providers,
+        "ai": ai_section or None,
         "integrations": {"studio_write_api": cfg.http.write_api, "mcp_write_tools": cfg.mcp.write_tools,
                          "obsidian_backlinks": cfg.enable_backlinks},
     }).model_dump(exclude={"secrets"})
@@ -435,7 +513,10 @@ def setup_state(paths: SetupPaths) -> dict[str, Any]:
     out["summary"] = {
         "storage": "notes folder + library" if cfg.has_vault else "library only",
         "library_root": str(cfg.library_root), "vault_path": str(cfg.vault_path) if cfg.has_vault else None,
-        "vault": vault, "synthesis_provider": cfg.synthesis.provider, "fallback_provider": cfg.synthesis.fallback_provider,
+        "vault": vault,
+        "synthesis_provider": cfg.ai.tasks.synthesis.model if cfg.ai.tasks.synthesis else cfg.synthesis.provider,
+        "fallback_provider": ((", ".join(cfg.ai.tasks.synthesis.fallbacks) or None) if cfg.ai.tasks.synthesis
+                              else cfg.synthesis.fallback_provider),
         "write_api": cfg.http.write_api, "mcp_write_tools": cfg.mcp.write_tools, "mock": cfg.mock.enabled,
     }
     providers = SetupDraft.model_validate(out["draft"]).providers
@@ -652,6 +733,9 @@ def apply_setup(paths: SetupPaths, draft: SetupDraft, *, overwrite: bool = False
         updates = {k: v.strip() for k, v in (("GROQ_API_KEY", s.groq_api_key), ("GEMINI_API_KEY", s.gemini_api_key),
                                               ("TELEGRAM_BOT_TOKEN", s.telegram_bot_token),
                                               ("TELEGRAM_ALLOWED_CHAT_ID", s.telegram_allowed_chat_id)) if v and v.strip()}
+        custom_env = _custom_key_env(draft.providers)
+        if custom_env and s.custom_api_key and s.custom_api_key.strip():
+            updates[custom_env] = s.custom_api_key.strip()
         env = _merge_env(paths, updates)
         cfg = load_config(path=paths.config_path, require_vault=False)
         created = _init_storage(cfg)
