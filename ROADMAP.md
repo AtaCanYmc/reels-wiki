@@ -1,6 +1,6 @@
 # reels-wiki — Product & Engineering Roadmap
 
-> Updated: 2026-12-17 | Reviewed main: `ba15e9c` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
+> Updated: 2026-12-17 | Reviewed main: `2c5ea71` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
 
 **Mission:** Turn saved social media into a private, searchable, evidence-backed knowledge base. Stop saving. Start knowing.
 
@@ -17,9 +17,9 @@ Revalidation on 2026-12-17 against main `96faf5d`: PR #14 merged with CI and Pag
 | M1 — Foundation | P0 | Release gate, token and independent versioning implemented; 0.1.6 verification pending | 4–6 |
 | M2 — Security & durability | P0 | Fenced runner leases and retry tested behind `queue.fencing`; egress guard tested; crash-recovery protocol and remaining security gates pending | 8–12 |
 | M3 — Extraction V2 | P0 | Timed subtitle, transcript and frame evidence tested behind `extraction.timed_segments`; Artifact V3 opt-in; registries not on execution path | 10–15 |
-| AR — Knowledge core | P0/P1 | AR-1 and AR-2 implemented; AR-3 opt-in; library store tested behind `library.enabled`; AR-4, AR-6 and AR-7 not on main | 10–14 plus AR-1 to AR-3 inside M2/M3 |
+| AR — Knowledge core | P0/P1 | AR-1, AR-2 and AR-6 interface implemented; AR-3 and AR-4 opt-in; library store, lexical search and `/v1` read API tested; re-export, vectors and the Obsidian plugin on `/v1` open | 10–14 plus AR-1 to AR-3 inside M2/M3 |
 | M4 — Knowledge intelligence | P1 | Benchmark scaffold only | 10–16 |
-| M5 — Studio & onboarding | P1 | Initial dashboard/demo implemented | 8–14 |
+| M5 — Studio & onboarding | P1 | Developer Studio S0 to S8 tested (diagnostics, queue, evidence, capture, processing, review, search, mock sandbox, run metrics); user-facing Studio and onboarding open | 8–14 |
 | M6 — Ask Your Reels | P1 | Planned | 7–12 |
 | M7 — Ecosystem & launch | P1/P2 | Partial distribution infrastructure | 5–10 |
 
@@ -52,14 +52,14 @@ Knowledge model: **Source** (`ig:`, `yt:`, `tt:`, `file:<sha256>` ids), **Captur
 
 Minimum viable Knowledge Library: local SQLite store with JSON export; FTS5 plus optional local embeddings; filters by kind, entity, platform, creator, tag, status and date; trace from item to timestamped evidence and source URL; related items; review that survives reprocessing; CLI, HTTP and read-only MCP access; Markdown and JSON export.
 
-Status on main `ba15e9c`: AR-1 implemented and tested (`library_path`, `tests/test_library_path.py`, [PR #21](https://github.com/AtaCanYmc/reels-wiki/pull/21)); AR-2 implemented (`tests/test_architecture_boundaries.py`, [PR #20](https://github.com/AtaCanYmc/reels-wiki/pull/20), three known exceptions tracked to AR-4 and AR-6); AR-3 implemented as opt-in Artifact V3 (`artifacts.write_version: 3`, `tests/test_artifact_v3.py`, [PR #22](https://github.com/AtaCanYmc/reels-wiki/pull/22)) with the Source record in the library database.
+Status on main `2c5ea71`: AR-1 implemented and tested (`library_path`, [PR #21](https://github.com/AtaCanYmc/reels-wiki/pull/21); vault-less processing in [PR #25](https://github.com/AtaCanYmc/reels-wiki/pull/25)); AR-2 implemented (`tests/test_architecture_boundaries.py`, [PR #20](https://github.com/AtaCanYmc/reels-wiki/pull/20); known exceptions now none); AR-3 opt-in Artifact V3 ([PR #22](https://github.com/AtaCanYmc/reels-wiki/pull/22)); AR-4 and AR-5 search in [PR #23](https://github.com/AtaCanYmc/reels-wiki/pull/23); AR-6 interface and AR-7 read API in [PR #25](https://github.com/AtaCanYmc/reels-wiki/pull/25). The Developer Studio (PRs #27, #28, #30 to #36) reads and reviews through the same library API.
 
 Incremental tasks (each needs approval before it starts; existing `vault/` imports keep working through shims):
 
 - [ ] AR-1 Decouple storage: `library_path` separate from an optional `vault_path`; existing configs resolve to identical paths. Runs before RW-203. Status: tested; migration step 12 done (vault-less `process`/`reprocess` write only to the library, `init` defaults to library-only).
 - [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
 - [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
-- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1): evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. No review UI yet; seed-set quality not measured.
+- [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401. Status: contract version 1 tested behind `synthesis.contract: knowledge` (KN-1), and the default without a vault: evidence aliases only, rejection log, deterministic ids, reprocessing and review rules. Review UI in the Developer Studio (S5); seed-set quality not measured.
 - [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Lexical search over items and evidence tested (LB-3, `reels-sync library search`); vectors wait for the retrieval gate.
 - [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library. Status: `core/exporter.py` interface and `integrations/obsidian/exporter.py`; the runner and synthesizer no longer import `vault/` (layer allowlist is empty); notes are byte-identical to the inline writer (`tests/test_note_exporter.py`). Re-export from the library is not built yet.
 - [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API. Status: `library/api.py` v1, HTTP `/v1/...` read routes and read-only MCP by default (`mcp.write_tools` opt-in, no `vault_path` parameter) tested. The Obsidian plugin still reads v0 routes.
@@ -86,7 +86,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] RW-205 Verify generated-block preservation, malformed/duplicate markers, legacy notes, frontmatter, symlink escape and concurrent external edits; add diff preview, revision backup and rollback where missing.
 - [ ] RW-206 Pair exact extension origins; scoped read/capture/process/admin credentials, rotation/revocation, safe token storage and no secret logging. Reject malformed Host/Origin; explicit insecure mode only for development.
 - [ ] RW-207 Status: egress guard for subtitle and image URLs from remote metadata implemented and tested (`core/egress.py`, `tests/test_egress.py`): non-global addresses refused after DNS resolution and on every redirect hop, bodies size-capped. DNS rebinding between check and connect, request deadlines and rate limits still open. Add request deadlines, rate/concurrency limits, safe error payloads and resource caps; audit media/subtitle/image redirects, private-address access and DNS resolution; test SSRF and local path boundaries.
-- [ ] RW-208 Audit MCP tool permissions and destructive operations; default read-only where practical; ensure dashboard/extension/Obsidian auth interoperability.
+- [ ] RW-208 Status: MCP read-only by default with annotated tools and `mcp.write_tools` opt-in; HTTP `/v1` write routes behind `http.write_api` and loopback origins only. Extension and Obsidian auth interoperability still to verify. Audit MCP tool permissions and destructive operations; default read-only where practical; ensure dashboard/extension/Obsidian auth interoperability.
 - [ ] RW-209 Verify embedding model/content fingerprint invalidation, dimension mismatch, deleted notes, FTS fallback and deterministic hybrid ranking; benchmark 1k/10k notes.
 
 **Gate:** fault-injection suite passes; stale worker cannot commit; no user prose loss; migration is repeatable; unauthorized requests rejected; no secrets in captured logs. Record results and threat model.
@@ -120,9 +120,9 @@ Depends on M3 evidence contract.
 
 ## M5 — Studio and onboarding (P1)
 
-- [ ] RW-501 Evolve existing local dashboard into a responsive Studio; navigation for inbox, jobs, library, evidence, review, settings and diagnostics. Keep public landing page separate from private Studio.
-- [ ] RW-502 Job timeline with SSE or bounded polling, stage progress, retry/cancel, partial failure details, cost preview and clear empty/error states. Use authenticated API and safe rendering of untrusted Markdown.
-- [ ] RW-503 Evidence viewer with transcript timestamps, source deep links, generated/user diff, edit/review/approve, duplicate candidates and concept graph.
+- [ ] RW-501 Status: Developer Studio at `/studio` (S0 to S8, [docs/studio.md](docs/studio.md)) covers diagnostics, jobs, evidence, library review and search for developers; inbox, settings and a user-facing layout are open. Evolve existing local dashboard into a responsive Studio; navigation for inbox, jobs, library, evidence, review, settings and diagnostics. Keep public landing page separate from private Studio.
+- [ ] RW-502 Status: Processing Lab polls background tasks with per-item results, epoch-checked requeue, per-stage timings and configurable cost (`pricing:`); cancel and SSE open. Job timeline with SSE or bounded polling, stage progress, retry/cancel, partial failure details, cost preview and clear empty/error states. Use authenticated API and safe rendering of untrusted Markdown.
+- [ ] RW-503 Status: Evidence Inspector (modality time line, segment trace to runs and items) and Knowledge Review (accept, reject, edit, restore with history and stale-write protection) tested; source deep links, note diff, duplicates and concept graph open. Evidence viewer with transcript timestamps, source deep links, generated/user diff, edit/review/approve, duplicate candidates and concept graph.
 - [ ] RW-504 Multi-vault profiles with explicit active vault, isolated queue/index/config, safe switching and backup/export.
 - [ ] RW-505 Built-in watch daemon with single-instance lock, graceful shutdown, service install/start/status/stop and OS-specific documentation.
 - [ ] RW-506 Verify zero-credential demo and quickstart on clean systems; guided provider setup, doctor --json/--fix (safe changes only), copyable diagnostics without secrets. Clearly label canned demo vs real AI inference.

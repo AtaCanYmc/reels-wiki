@@ -26,18 +26,19 @@ reels-sync [--config PATH] [--vault PATH] [--json] [-v] <subcommand>
 | `reprocess [shortcode]` | Re-synthesize from `sources/reels/<code>.json` | `--all`, `--dry-run` |
 | `stats` | Show queue counts, artifact count, extraction `stages`, and `llm_usage` token/retry metrics | None |
 | `library import` | Experimental. Backfill the Knowledge Library (`sources/library.sqlite`) from stored artifacts and the queue; safe to rerun. Works without a vault | `--dry-run` |
+| `library search <query>` | Experimental. Full-text search (FTS5) of library items and evidence; capitals, Turkish letters and accents match their plain forms. Works without a vault | `--limit N`, `--include-rejected` |
 | `library doctor` | Experimental. Report where the queue, artifact files and library disagree (artifacts missing or stale in the library, processed jobs without an artifact, library sources without a job); exits non-zero while issues remain open | `--repair` (re-import artifacts that are missing or stale) |
 | `doctor` | Verify Python, `ffmpeg`, cookies, API keys, and vault permissions | None |
-| `init` | Run 4-step wizard (vault/folders, extraction/fallbacks, synthesis/keys, Telegram) and `doctor` | `--env-path PATH`, `--force` |
+| `init` | Run the setup wizard (storage, extraction/fallbacks, synthesis/keys, Telegram) and `doctor`. Sets up a library without a vault unless you answer yes to the vault question or pass `--vault` | `--env-path PATH`, `--force` |
 | `telegram` | Start long-polling Telegram share capture bot | None |
 | `mcp` | Start MCP server over stdio | None |
-| `serve` | Start 8-endpoint HTTP server (`/health`, `/stats`, `/queue`, `/search`, `/ingest` with optional `process: true`, `/process`, `/reprocess`, `/digest`) | `--host`, `--port` |
+| `serve` | Start the local HTTP server: the unversioned v0 routes (`/health`, `/stats`, `/queue`, `/search`, `/ingest` with optional `process: true`, `/process`, `/reprocess`, `/digest`), the [`/v1` API](#http-read-api-v1) and the [Developer Studio](studio.md) at `/studio` | `--host`, `--port` |
 | `studio` | Start the HTTP server and print the Developer Studio URL; `--mock` runs offline with fixtures and the mock provider | `--host`, `--port`, `--mock`, `--sandbox`, `--fixtures`, `--no-seed`, `--process` |
 | `digest` | Generate summary note grouping recent vault notes by tag | `--days N`, `--tag TAG`, `--dry-run` |
 | `search <query>` | Search vault notes via hybrid keyword + local embeddings (`sources/.embeddings.sqlite`) | `--limit N`, `--backend`, `--reindex` |
 | `review` | Interactively promote, retag, or archive `status: inbox` vault notes | `--limit N` |
 
-Commands that only touch the capture queue and library (`ingest`, `import-ig`, `stats`, `doctor`, `telegram`, `library`) run with only `library_path` configured. Note commands (`process`, `reprocess`, `search`, `digest`, `review`) need `vault_path`. See [Configuration](configuration.md#library-path-library_path).
+Without `vault_path` (only `library_path` set), `ingest`, `import-ig`, `stats`, `doctor`, `telegram`, `library`, `process`, `reprocess`, `studio --mock` and the `reels-wiki-mcp` entry point work; `process` and `reprocess` then write knowledge items to the library and no Markdown. `serve`, `studio` without `--mock` and `reels-sync mcp` still refuse to start without a vault, and `search`, `digest` and `review` need one because they read notes. See [Configuration](configuration.md#library-path-library_path).
 
 ### Output Modes
 
@@ -88,6 +89,7 @@ reels-sync review --limit 10
 reels-sync library import --dry-run
 reels-sync library import
 reels-sync --json library doctor --repair
+reels-sync library search "kırmızı çorba" --limit 5
 
 # Search vault notes via keyword or local Ollama/fastembed index
 reels-sync search "ffmpeg framing" --backend ollama

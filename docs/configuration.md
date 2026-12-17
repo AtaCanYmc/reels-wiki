@@ -19,7 +19,7 @@ Unknown keys in `config.yaml` are rejected at load time (`extra="forbid"`). `sch
 
 `library_path` is where the capture queue, extraction artifacts and indexes live (`sources/` and `inbox/` under it). It defaults to `vault_path`, so existing setups change nothing. `$REELS_WIKI_LIBRARY` overrides it.
 
-With only `library_path` set and no `vault_path`, reels-wiki runs without an Obsidian vault. Capture (`ingest`, `import-ig`, the Telegram bot, MCP and HTTP ingest) and `stats` and `doctor` work as usual. `process` and `reprocess` also work: they use the evidence-id contract (`synthesis.contract: knowledge`) and write sources, evidence and knowledge items to the library database, which is always on in this mode, and they write no Markdown. Without a vault a library write failure fails the job, so it is retried, because the library is the only output. Read results with `reels-sync library search` or the `/v1` API. Only the commands that read or write Markdown notes (`search`, `digest`, `review`) need a vault.
+With only `library_path` set and no `vault_path`, reels-wiki runs without an Obsidian vault. Capture (`ingest`, `import-ig`, the Telegram bot) and `stats` and `doctor` work as usual. The MCP server works through the `reels-wiki-mcp` entry point; `reels-sync mcp`, `reels-sync serve` and `reels-sync studio` without `--mock` still refuse to start without a vault. `process` and `reprocess` also work: they use the evidence-id contract (`synthesis.contract: knowledge`) and write sources, evidence and knowledge items to the library database, which is always on in this mode, and they write no Markdown. Without a vault a library write failure fails the job, so it is retried, because the library is the only output. Read results with `reels-sync library search` or the `/v1` API. Only the commands that read or write Markdown notes (`search`, `digest`, `review`) need a vault.
 
 `reels-sync init` sets up a library without a vault by default. Answer yes to the vault question, or pass `--vault`, to also write notes. Existing `config.yaml` files are not changed.
 
@@ -84,6 +84,12 @@ The Telegram bot (`reels-sync telegram` or `reels-wiki-telegram`) enqueues Insta
 | `default_folder` | `null` | Fallback folder used when the LLM chooses a folder outside `allowed_folders` |
 | `enable_backlinks` | `false` | When `true`, append reciprocal `- [[source_slug|source_title]]` links into related existing notes |
 | `http_access_logs` | `true` | Emit `reels_wiki.http` INFO access logs for incoming requests in `reels-sync serve` |
+
+## MCP Tools (`mcp:`)
+
+| Key | Default | Description |
+| :--- | :--- | :--- |
+| `write_tools` | `false` | Opt-in. Registers the MCP write tools (`enqueue_reel`, `import_ig_export`, `process_reels_queue`, `reprocess_reel`). Without it the server exposes read-only tools only. No tool takes a per-call `vault_path`. See [CLI and MCP Reference](cli-and-mcp.md#mcp-server-reels-wiki-mcp) |
 
 ## HTTP Write API (`http:`)
 
