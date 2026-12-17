@@ -3,7 +3,19 @@ from __future__ import annotations
 
 import re
 
+from ..core.artifact_v3 import evidence_id, fuse_evidence, new_extract_run, source_id_for, upgrade_artifact_v3
 from ..core.models import ARTIFACT_SCHEMA_V2, EvidenceSegment, RawReelArtifact
+
+__all__ = [
+    "evidence_id",
+    "format_evidence_markdown",
+    "fuse_evidence",
+    "new_extract_run",
+    "parse_vtt_segments",
+    "source_id_for",
+    "upgrade_artifact_v2",
+    "upgrade_artifact_v3",
+]
 
 _CUE_TIME_RE = re.compile(
     r"^\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})"
@@ -58,33 +70,6 @@ def parse_vtt_segments(raw_vtt: str, *, language: str | None = None) -> list[Evi
     return segments
 
 
-def fuse_evidence(artifact: RawReelArtifact) -> list[EvidenceSegment]:
-    """Build a deduplicated, time-ordered list of multimodal ``EvidenceSegment`` items for an artifact."""
-    if artifact.evidence:
-        seen: set[tuple[str, int | None, int | None, str]] = set()
-        fused: list[EvidenceSegment] = []
-        for seg in artifact.evidence:
-            clean = seg.text.strip()
-            if not clean:
-                continue
-            key = (seg.source_type, seg.start_ms, seg.end_ms, clean)
-            if key in seen:
-                continue
-            seen.add(key)
-            fused.append(seg.model_copy(update={"text": clean}))
-        fused.sort(key=lambda s: (s.start_ms is None, s.start_ms or 0, s.id))
-        return fused
-
-    out: list[EvidenceSegment] = []
-    if artifact.caption.strip():
-        out.append(EvidenceSegment(id="cap-0001", source_type="caption", text=artifact.caption.strip()))
-    if artifact.transcript.strip():
-        out.append(EvidenceSegment(id="aud-0001", source_type="audio", text=artifact.transcript.strip()))
-    if artifact.visual_notes.strip():
-        out.append(EvidenceSegment(id="vis-0001", source_type="visual", text=artifact.visual_notes.strip()))
-    return out
-
-
 def upgrade_artifact_v2(artifact: RawReelArtifact) -> RawReelArtifact:
     """Return a copy of ``artifact`` upgraded to Artifact Schema V2 with fused evidence segments."""
     return artifact.model_copy(
@@ -103,3 +88,5 @@ def format_evidence_markdown(segments: list[EvidenceSegment], *, max_segments: i
         prefix = f"[{ts} | {seg.source_type}]" if ts else f"[{seg.source_type}]"
         lines.append(f"- {prefix} {seg.text}")
     return "\n".join(lines)
+
+

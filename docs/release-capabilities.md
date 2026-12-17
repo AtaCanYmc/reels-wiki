@@ -32,8 +32,11 @@ Published Python package: **0.1.5** (PyPI). Next Python release: **0.1.6** (rele
 | Worker leases with heartbeat and fencing in the runner | Tested | `tests/test_queue_fencing.py` | Behind `queue.fencing` (off by default for one release); queue schema v2 migrates additively with a backup |
 | Retry with backoff and jitter for transient errors, then dead letter | Tested | `tests/test_queue_fencing.py` | Same `queue.fencing` switch |
 | Egress guard on subtitle and image downloads (no private, loopback or link-local targets) | Tested | `tests/test_egress.py` | Checked on every redirect hop; DNS rebinding not yet covered |
-| Timed transcript and subtitle evidence (`extraction.timed_segments`) | Tested | `tests/test_timed_evidence.py` | Off by default; Groq timing not yet checked against the live API |
+| Timed transcript, subtitle and per-frame vision evidence (`extraction.timed_segments`) | Tested | `tests/test_timed_evidence.py` | Off by default; Groq timing and the Gemini JSON frame response not yet checked against the live APIs |
+| Artifact V3 (deterministic evidence ids, modality, timing source, run provenance) | Tested | `tests/test_artifact_v3.py` | `artifacts.write_version: 3` opt-in; V2 output byte-identical to 0.1.5 golden files |
 | Capture without an Obsidian vault (`library_path`) | Tested | `tests/test_library_path.py` | Note commands still need `vault_path` |
+| Knowledge Library database (`sources/library.sqlite`): sources, captures, artifacts, evidence | Tested | `tests/test_library_store.py` | `library.enabled` off by default; no search or knowledge items yet |
+| `reels-sync library import` (backfill from stored artifacts) and `library doctor` (queue/library consistency) | Tested | `tests/test_library_store.py` | Idempotent; `--dry-run` writes nothing |
 | Artifact Schema V2 and `EvidenceSegment` | Implemented, experimental | `tests/test_e2e_m3_extraction_v2.py` | May change before it is declared stable |
 | Timestamped evidence from subtitles | Implemented for local media only | `tests/test_e2e_m3_extraction_v2.py` | The URL extractor still flattens subtitles (M3) |
 | Extractor and provider registries | Implemented | `tests/test_e2e_m3_extraction_v2.py` | Not yet the runner's execution path (M3) |

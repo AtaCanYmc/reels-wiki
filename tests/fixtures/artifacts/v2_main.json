@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "shortcode": "DAbCdEfGhIj",
+  "url": "https://www.instagram.com/reel/DAbCdEfGhIj/",
+  "platform": "instagram",
+  "extraction_mode": "balanced",
+  "creator": "creator",
+  "title": "Önbellek İpuçları",
+  "caption": "Redis önbellek ipucu: TTL'e jitter ekle.",
+  "duration": 22.5,
+  "upload_date": "20261124",
+  "subtitles": "",
+  "transcript": "Sıcak anahtarlar aynı anda düşer.",
+  "transcript_source": "groq",
+  "visual_notes": "redis-cli --latency",
+  "evidence": [
+    {
+      "id": "cap-0001",
+      "source_type": "caption",
+      "start_ms": null,
+      "end_ms": null,
+      "text": "Redis önbellek ipucu: TTL'e jitter ekle.",
+      "confidence": null,
+      "language": null
+    },
+    {
+      "id": "aud-0001",
+      "source_type": "audio",
+      "start_ms": 0,
+      "end_ms": 2480,
+      "text": "Sıcak anahtarlar",
+      "confidence": null,
+      "language": "tr"
+    },
+    {
+      "id": "aud-0002",
+      "source_type": "audio",
+      "start_ms": 2480,
+      "end_ms": 5120,
+      "text": "aynı anda düşer.",
+      "confidence": null,
+      "language": "tr"
+    },
+    {
+      "id": "vis-0001",
+      "source_type": "visual",
+      "start_ms": null,
+      "end_ms": null,
+      "text": "redis-cli --latency",
+      "confidence": null,
+      "language": null
+    }
+  ],
+  "steps_used": [
+    "metadata",
+    "whisper:groq",
+    "vision:gemini"
+  ],
+  "warnings": [],
+  "synthesis_metrics": {
+    "provider": "groq",
+    "model": "m",
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15,
+    "retries": 0
+  },
+  "extracted_at": "2026-11-24T10:00:00+00:00"
+}

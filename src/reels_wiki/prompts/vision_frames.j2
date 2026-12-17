@@ -1,0 +1,3 @@
+These are {{ n }} frames from one short video, in time order. Each image is preceded by its label F1 to F{{ n }}.
+For each frame, extract ALL legible on-screen text verbatim (captions, slides, code, terminal commands, UI labels, text in diagrams) and add a brief factual description of what is shown that matters for the knowledge content (tools, interfaces, steps, charts). Do not invent anything that is not visible. Use the language of the on-screen text.
+Answer with JSON only: a list with one object per frame, {"frame_index": <1 to {{ n }}>, "ocr_text": "...", "description": "..."}. Use an empty string when a frame has no text. Do not include timestamps.

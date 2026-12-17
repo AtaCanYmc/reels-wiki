@@ -11,7 +11,7 @@
 | Surface | Schema / Location | Stability Guarantee |
 | :--- | :--- | :--- |
 | Configuration | `config.yaml` (`schema_version: 1`, optional) | Unknown keys rejected (`extra="forbid"`); deprecated v1 keys emit `DeprecationWarning` for at least one minor release before removal |
-| Extracted Artifacts | `sources/reels/<shortcode>.json` (`schema_version: 1` or `2`) | Loaded with `extra="ignore"`; v1 artifacts remain reprocessable offline and can be promoted to v2 (`evidence` segments, `platform`, `extraction_mode`) via `upgrade_artifact_v2()` |
+| Extracted Artifacts | `sources/reels/<shortcode>.json` (`schema_version: 1`, `2` or `3`) | Loaded with `extra="ignore"`; v1 artifacts remain reprocessable offline and can be promoted to v2 via `upgrade_artifact_v2()`. Artifact V3 is opt-in (`artifacts.write_version: 3`): every segment, time and text is kept, ids become deterministic `ev_` ids (the old id moves to `legacy_id`), and the first V3 write copies the old file to `sources/reels/.versions/<shortcode>.v<old>.json`. V3 files keep `source_type`, so older readers still load them. Rollback: set `write_version: 2` (the next write is V2 again) or copy the `.versions` file back. |
 | Queue Store (V2) | `sources/.reels_queue.sqlite` | SQLite WAL queue with automatic lossless migration from `inbox/reels-queue.jsonl`, worker leases, dead-letter queue, and `QueueManager.export_jsonl()` export |
 | Queue Log (V1 Mirror) | `inbox/reels-queue.jsonl` (`schema_version: 1`) | Append-only JSONL snapshots mirrored for v1 compatibility and loaded with `extra="ignore"` |
 | Public Python SDK | `reels_wiki.__all__` (`11` symbols) | Locked exports: `Config`, `ConfigError`, `QueueManager`, `enqueue`, `extract_shortcode`, `import_ig_export`, `load_config`, `normalize_url`, `process_queue`, `queue_stats`, `reprocess` |
@@ -20,13 +20,13 @@
 
 ## Version Ownership Policy
 
-`reels-wiki` uses lockstep SemVer versioning managed by `release-please` across all first-party distribution manifests:
+The Python package, the browser extension and the Obsidian plugin are versioned independently by `release-please` (one package each in `release-please-config.json`). Compatibility between them is documented in [Component Versions and Compatibility](compatibility.md).
 
 | Surface | Manifest File(s) | Ownership Rule |
 | :--- | :--- | :--- |
-| Python package (`reels-wiki`) | `pyproject.toml`, `src/reels_wiki/__init__.py` | Authoritative version from `.release-please-manifest.json` |
-| Browser extension | `extension/manifest.json` | Synchronized by `release-please` `extra-files` |
-| Obsidian plugin | `obsidian-plugin/manifest.json`, `obsidian-plugin/versions.json` | Synchronized by `release-please`; `versions.json` maps plugin versions to `minAppVersion` |
+| Python package (`reels-wiki`) | `pyproject.toml`, `src/reels_wiki/__init__.py` | Version from `.release-please-manifest.json` (`.`) |
+| Browser extension | `extension/version.txt`, `extension/manifest.json` | Own version (`extension`), tags `extension-v*` |
+| Obsidian plugin | `obsidian-plugin/version.txt`, `obsidian-plugin/manifest.json`, `obsidian-plugin/versions.json` | Own version (`obsidian-plugin`), tags `obsidian-plugin-v*`; `versions.json` maps plugin versions to `minAppVersion` |
 | Website & Changelog | `site/index.html`, `CHANGELOG.md` | Synchronized by `release-please` |
 
 Automated parity is enforced by `make check-release` in local verification and CI.

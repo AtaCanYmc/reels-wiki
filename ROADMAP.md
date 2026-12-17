@@ -58,7 +58,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 - [ ] AR-2 Layer-boundary test: core packages never import `vault/`, `interfaces/` or integrations.
 - [ ] AR-3 Artifact V3 and the Source record; v1 and v2 upgrade on read. Absorbs RW-302 provenance fields.
 - [ ] AR-4 Vault-agnostic `KnowledgeExtraction` contract; an adapter still produces `AtomicNoteSynthesis` for the Markdown exporter. Absorbs RW-401.
-- [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction.
+- [ ] AR-5 `library/` store and search; the runner commits to the library in one transaction. Status: store, migration 0001, backfill (`reels-sync library import`) and consistency check (`library doctor`) tested behind `library.enabled` (LB-1, LB-2, Q-4). Search not started.
 - [ ] AR-6 Markdown and Obsidian export behind one exporter interface, rerunnable from the library.
 - [ ] AR-7 CLI, HTTP API, MCP and the Obsidian plugin read from a versioned library API.
 
@@ -91,7 +91,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 
 ## M3 — Real evidence and extraction quality (P0)
 
-- [ ] RW-301 Status: subtitle cue times and Whisper/Groq segment times kept as timed evidence behind `extraction.timed_segments` (off by default); tested in `tests/test_timed_evidence.py`. The Groq `verbose_json` fixture is hand-written, not recorded from the live API. Frame timestamps follow in EV-3. Connect VTT/SRT cue parser to actual extraction before flattening; preserve Whisper segment times and frame timestamps. Caption/legacy timestamps remain null when unknown.
+- [ ] RW-301 Status: subtitle cue times and Whisper/Groq segment times kept as timed evidence behind `extraction.timed_segments` (off by default); tested in `tests/test_timed_evidence.py`. The Groq `verbose_json` fixture is hand-written, not recorded from the live API. Per-frame vision notes carry ffmpeg decoder timestamps (`showinfo` with `-copyts`) from one labelled Gemini call with validated JSON output (EV-3). Connect VTT/SRT cue parser to actual extraction before flattening; preserve Whisper segment times and frame timestamps. Caption/legacy timestamps remain null when unknown.
 - [ ] RW-302 Validate ranges, duration bounds, unique stable IDs and provenance (provider/model/version, source locator, language, artifact hash). Preserve v1 read/reprocess compatibility and golden fixtures.
 - [ ] RW-303 Implement multimodal fusion that aligns segments, handles overlaps/repeated cues, preserves contradictory evidence and never invents timestamps. Do not discard distinct modality evidence when one modality is already populated.
 - [ ] RW-304 Replace length-only balanced/custom routing with signal-aware policies and explicit stage overrides; record stage decision reasons, partial failures, token/time/cost budgets and actual provider usage.

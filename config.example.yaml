@@ -39,7 +39,13 @@ synthesis:
   temperature: 0.2
   max_input_chars: 12000
 
+artifacts:
+  write_version: 2           # 3 writes Artifact V3 (deterministic evidence ids, provenance); keeps a pre-V3 copy
+
 queue:
   fencing: false             # claim jobs with fencing tokens, heartbeat leases, retry transient errors
   lease_ttl_seconds: 120
   heartbeat_seconds: 40      # at most half of lease_ttl_seconds
+
+library:
+  enabled: false             # also record sources, artifacts and evidence in sources/library.sqlite

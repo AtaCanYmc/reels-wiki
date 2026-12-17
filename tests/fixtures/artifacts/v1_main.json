@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "shortcode": "DAbCdEfGhIj",
+  "url": "https://www.instagram.com/reel/DAbCdEfGhIj/",
+  "platform": "instagram",
+  "extraction_mode": "balanced",
+  "creator": "creator",
+  "title": "Önbellek İpuçları",
+  "caption": "Redis önbellek ipucu: TTL'e jitter ekle.",
+  "duration": 22.5,
+  "upload_date": "20261124",
+  "subtitles": "",
+  "transcript": "Sıcak anahtarlar aynı anda düşer.",
+  "transcript_source": "groq",
+  "visual_notes": "redis-cli --latency",
+  "evidence": [],
+  "steps_used": [
+    "metadata",
+    "whisper:groq",
+    "vision:gemini"
+  ],
+  "warnings": [],
+  "synthesis_metrics": null,
+  "extracted_at": "2026-11-24T10:00:00+00:00"
+}

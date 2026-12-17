@@ -8,10 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ARTIFACT_SCHEMA_VERSION = 1
 ARTIFACT_SCHEMA_V2 = 2
+ARTIFACT_SCHEMA_V3 = 3
 QUEUE_SCHEMA_VERSION = 1
 QueueStatus = Literal["pending", "processing", "processed", "skipped", "failed", "dead_letter"]
 EvidenceSourceType = Literal["caption", "audio", "visual"]
 ExtractionMode = Literal["fast", "balanced", "deep", "offline", "custom"]
+# Artifact V3 (AR-3). "subtitle" means subtitle cues whose VTT/SRT format was not recorded (legacy only);
+# "requested" means a frame time that ffmpeg did not confirm.
+EvidenceModality = Literal["metadata", "caption", "subtitle", "transcript", "ocr", "visual"]
+TimingSource = Literal["none", "vtt", "srt", "subtitle", "whisper", "groq", "decoder_pts", "requested"]
 
 
 def utcnow_iso() -> str:
@@ -59,6 +64,16 @@ class EvidenceSegment(BaseModel):
     text: str
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     language: str | None = None
+    # Artifact V3 fields. Optional so V1 and V2 files load unchanged; never written in V2 output.
+    modality: EvidenceModality | None = None
+    timing_source: TimingSource | None = None
+    frame_pts_ms: int | None = Field(default=None, ge=0)
+    producer: str | None = None
+    model: str | None = None
+    model_revision: str | None = None
+    speaker: str | None = None
+    parent_ids: list[str] = Field(default_factory=list)
+    legacy_id: str | None = None
 
     def format_timestamp(self) -> str | None:
         if self.start_ms is None:
@@ -72,6 +87,25 @@ class EvidenceSegment(BaseModel):
         if self.end_ms is not None and self.end_ms >= self.start_ms:
             return f"{_fmt(self.start_ms)} - {_fmt(self.end_ms)}"
         return _fmt(self.start_ms)
+
+
+class ArtifactRun(BaseModel):
+    """Which processing run produced an artifact (Artifact V3)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    run_id: str
+    kind: Literal["extract", "reprocess", "migrate", "import"] = "extract"
+    pipeline_version: str
+    extraction_mode: ExtractionMode | None = None
+    config_sha256: str | None = None
+    stages: list[str] = Field(default_factory=list)
+
+
+V3_ARTIFACT_FIELDS = frozenset({"source_id", "run"})
+V3_EVIDENCE_FIELDS = frozenset(
+    {"modality", "timing_source", "frame_pts_ms", "producer", "model", "model_revision", "speaker", "parent_ids", "legacy_id"}
+)
 
 
 class RawReelArtifact(BaseModel):
@@ -98,6 +132,9 @@ class RawReelArtifact(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     synthesis_metrics: SynthesisMetrics | None = None
     extracted_at: str = Field(default_factory=utcnow_iso)
+    # Artifact V3 fields; excluded from V1/V2 output.
+    source_id: str | None = None
+    run: ArtifactRun | None = None
 
     def has_content(self) -> bool:
         return bool(

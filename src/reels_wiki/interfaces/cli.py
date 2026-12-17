@@ -19,6 +19,7 @@ from ..core.utils import atomic_write_text
 from ..ingestion.ig_export import import_ig_export
 from ..ingestion.queue_manager import QueueManager, enqueue, queue_stats
 from ..pipeline.extractor import save_artifact
+from ..pipeline.library_sync import backfill, reconcile
 from ..pipeline.runner import process_queue, reprocess
 from ..vault.context import VaultContext
 from ..vault.digest import generate_digest
@@ -189,6 +190,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # stats
     subparsers.add_parser("stats", help="Show queue counts, index status breakdown, and vault info.")
+
+    # library
+    p_library = subparsers.add_parser("library", help="Manage the local knowledge library (sources/library.sqlite).")
+    lib_sub = p_library.add_subparsers(dest="library_command", required=True)
+    p_lib_import = lib_sub.add_parser("import", help="Backfill the library from stored artifacts and the queue (idempotent).")
+    p_lib_import.add_argument("--dry-run", action="store_true", help="Report what would be imported without writing.")
+    p_lib_doctor = lib_sub.add_parser("doctor", help="Find where the queue, artifact files and library disagree.")
+    p_lib_doctor.add_argument("--repair", action="store_true", help="Re-import artifacts missing from the library.")
 
     # doctor
     subparsers.add_parser("doctor", help="Verify runtime dependencies, cookies, API keys, and vault permissions.")
@@ -475,7 +484,7 @@ def run_demo(vault: Path | None = None) -> dict[str, Any]:
 
 
 # Commands that only touch the capture queue and library, so they work with library_path alone (AR-1).
-_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram"})
+_VAULT_FREE_COMMANDS = frozenset({"ingest", "import-ig", "stats", "doctor", "telegram", "library"})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -575,6 +584,19 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 render_stats(result)
             return 0
+
+        if args.command == "library":
+            if args.library_command == "import":
+                result = backfill(cfg.library_root, vault=cfg.vault_path if cfg.has_vault else None, dry_run=args.dry_run)
+                ok = not result["unreadable_artifacts"]
+            else:
+                result = reconcile(cfg.library_root, repair=args.repair)
+                ok = bool(result["ok"])
+            if args.json_output:
+                _emit_json(result)
+            else:
+                get_console().print_json(data=result)
+            return 0 if ok else 1
 
         if args.command == "doctor":
             result = run_doctor(cfg)
