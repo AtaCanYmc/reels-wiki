@@ -133,6 +133,15 @@ class RawReelArtifact(BaseModel):
     synthesis_metrics: SynthesisMetrics | None = None
     # Validated knowledge extraction (KN-1) for the library; never serialized into the artifact file.
     _knowledge: Any = PrivateAttr(default=None)
+    # Studio S8: wall-clock milliseconds per pipeline stage; written to the library run, never to the artifact file.
+    _stage_ms: dict[str, int] = PrivateAttr(default_factory=dict)
+
+    @property
+    def stage_ms(self) -> dict[str, int]:
+        return self._stage_ms
+
+    def record_stage(self, stage: str, ms: float) -> None:
+        self._stage_ms[stage] = self._stage_ms.get(stage, 0) + max(0, round(ms))
 
     @property
     def knowledge(self) -> Any:

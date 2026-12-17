@@ -1,0 +1,28 @@
+meta {
+  name: v1 Run metrics
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{baseUrl}}/v1/library/run-metrics
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("groups runs by kind and engine with time and cost", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.api_version).to.equal(1);
+    expect(body.groups).to.be.an("array");
+    body.groups.forEach(function (g) {
+      expect(g).to.have.property("engine");
+      expect(g.cost_micros).to.be.at.least(0);
+    });
+  });
+}

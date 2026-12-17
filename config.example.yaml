@@ -55,6 +55,11 @@ mock:
 http:
   write_api: false           # true enables the Studio write routes (capture, tasks, requeue, review); loopback origins only
 
+# Token prices for run cost in the Studio (USD per million tokens). Keys: provider:model, model or provider.
+# Without a matching entry a run costs 0. Only synthesis reports tokens, so only synthesis is priced.
+# pricing:
+#   groq:llama-3.3-70b-versatile: {input_usd_per_mtok: 0.59, output_usd_per_mtok: 0.79}
+
 mcp:
   write_tools: false         # true adds enqueue/import/process/reprocess MCP tools
 

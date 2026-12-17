@@ -63,8 +63,12 @@ def record_knowledge(
     lease_token: str | None = None,
     metrics: SynthesisMetrics | None = None,
     kind: Literal["synthesize", "reprocess"] = "synthesize",
+    duration_ms: int | None = None,
+    cost_micros: int = 0,
 ) -> dict[str, Any]:
-    """Store one validated extraction as a new run. The source and its evidence must already be imported."""
+    """Store one validated extraction as a new run. The source and its evidence must already be imported.
+
+    ``duration_ms`` and ``cost_micros`` (Studio S8) are the synthesis wall time and its priced token cost."""
     now = _now()
     run_id = "run_" + uuid.uuid4().hex
     summary: dict[str, Any] = {"run_id": run_id, "created": 0, "updated": 0, "superseded": 0, "needs_review": 0, "rejections": 0}
@@ -72,15 +76,20 @@ def record_knowledge(
         cur = conn.execute("SELECT run_id FROM artifacts WHERE source_id=? AND is_current=1", (result.source_id,)).fetchone()
         if cur is None:
             raise LibraryError(f"source {result.source_id} has no artifact in the library; import it first")
-        stages = [{"stage": "synthesize", "keep": result.keep, "needs_review": result.needs_review, "skip_reason": result.skip_reason}]
+        stages = [{
+            "stage": "synthesize", "keep": result.keep, "needs_review": result.needs_review, "skip_reason": result.skip_reason,
+            "provider": metrics.provider if metrics else None, "model": metrics.model if metrics else None,
+            "retries": metrics.retries if metrics else 0, **({"ms": duration_ms} if duration_ms is not None else {}),
+        }]
         conn.execute(
             "INSERT INTO processing_runs (run_id, source_id, parent_run_id, kind, status, pipeline_version, contract_version, "
-            "job_shortcode, lease_token, stages_json, tokens_in, tokens_out, started_at, finished_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "job_shortcode, lease_token, stages_json, tokens_in, tokens_out, cost_micros, duration_ms, started_at, finished_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 run_id, result.source_id, cur[0], kind, "committed", _pipeline_version(), result.contract_version,
                 job_shortcode, lease_token, json.dumps(stages),
-                metrics.prompt_tokens if metrics else 0, metrics.completion_tokens if metrics else 0, now, now,
+                metrics.prompt_tokens if metrics else 0, metrics.completion_tokens if metrics else 0,
+                cost_micros, duration_ms, now, now,
             ),
         )
         known_evidence = {r[0] for r in conn.execute("SELECT evidence_id FROM evidence WHERE source_id=?", (result.source_id,))}

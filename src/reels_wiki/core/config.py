@@ -123,6 +123,26 @@ class MockConfig(BaseModel):
         return v.expanduser() if v else v
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Studio S8: USD per million tokens. Only synthesis calls report token counts, so only they are priced.
+    input_usd_per_mtok: float = Field(0.0, ge=0)
+    output_usd_per_mtok: float = Field(0.0, ge=0)
+
+
+def run_cost_micros(pricing: dict[str, ModelPrice], provider: str | None, model: str | None,
+                    tokens_in: int, tokens_out: int) -> int:
+    """Cost of one run in micro-dollars. Looked up as ``provider:model``, then ``model``, then ``provider``;
+    zero when no entry matches, so an unpriced run never shows a made-up cost."""
+    keys = [f"{provider}:{model}" if provider and model else None, model, provider]
+    price = next((pricing[k] for k in keys if k and k in pricing), None)
+    if price is None:
+        return 0
+    # tokens * USD per 1e6 tokens * 1e6 micro-dollars per USD = tokens * USD-per-Mtok
+    return round(tokens_in * price.input_usd_per_mtok + tokens_out * price.output_usd_per_mtok)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -146,6 +166,8 @@ class Config(BaseModel):
     http: HttpConfig = Field(default_factory=lambda: HttpConfig())
     mcp: McpConfig = Field(default_factory=lambda: McpConfig())
     mock: MockConfig = Field(default_factory=lambda: MockConfig())
+    # Studio S8: per-model token prices for run cost. Empty means every run costs 0.
+    pricing: dict[str, ModelPrice] = Field(default_factory=dict)
 
     # Secrets: populated from the environment / .env, never required in YAML.
     groq_api_key: str | None = Field(default=None, repr=False)
