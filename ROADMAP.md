@@ -1,6 +1,6 @@
 # reels-wiki — Product & Engineering Roadmap
 
-> Updated: 2026-12-17 | Reviewed main: `2c5ea71` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
+> Updated: 2026-12-18 | Reviewed main: `46da33e` | Python package metadata: `0.1.5` (extension and Obsidian plugin version independently)
 
 **Mission:** Turn saved social media into a private, searchable, evidence-backed knowledge base. Stop saving. Start knowing.
 
@@ -10,7 +10,7 @@
 
 Every capability carries one status level: **Implemented** (merged on main), **Tested** (covered by passing tests on the full CI matrix), **Verified** (acceptance criteria met in a clean environment or fault-injection run) or **Released** (in a published artifact, confirmed by post-release verification). The per-capability table lives in [docs/release-capabilities.md](docs/release-capabilities.md). A merged commit is not a published feature. All thresholds below are proposed acceptance targets, not measured results.
 
-Revalidation on 2026-12-17 against main `96faf5d`: PR #14 merged with CI and Pages green. Release PR #8 never ran the test suite because release-please opened it with `GITHUB_TOKEN`; it is regenerated once `RELEASE_PLEASE_TOKEN` is in place. `main` has no branch rules, so no check is currently required to merge.
+Revalidation on 2026-12-18 against main `46da33e`: the 0.1.6 release PRs (#17 extension, #18 Obsidian plugin, #19 Python package) are open and green on the full matrix, including `release-gate`, CodeQL and package smoke. Old release PR #8 is closed. A `main` ruleset now requires `release-gate`. One code-scanning alert stays open (alert 11, `py/path-injection` in `interfaces/config_manager.py`; see DX-7).
 
 | Milestone | Priority | Status | Estimated focused days |
 |---|---|---|---:|
@@ -19,7 +19,9 @@ Revalidation on 2026-12-17 against main `96faf5d`: PR #14 merged with CI and Pag
 | M3 — Extraction V2 | P0 | Timed subtitle, transcript and frame evidence tested behind `extraction.timed_segments`; Artifact V3 opt-in; registries not on execution path | 10–15 |
 | AR — Knowledge core | P0/P1 | AR-1, AR-2 and AR-6 interface implemented; AR-3 and AR-4 opt-in; library store, lexical search and `/v1` read API tested; re-export, vectors and the Obsidian plugin on `/v1` open | 10–14 plus AR-1 to AR-3 inside M2/M3 |
 | M4 — Knowledge intelligence | P1 | Benchmark scaffold only | 10–16 |
-| M5 — Studio & onboarding | P1 | Developer Studio S0 to S8 tested (diagnostics, queue, evidence, capture, processing, review, search, mock sandbox, run metrics); user-facing Studio and onboarding open | 8–14 |
+| M5 — Studio & onboarding | P1 | Developer Studio S0 to S8 tested; Setup Wizard, Configuration Manager and AI providers panel merged (#38 to #42); user-facing Studio, live progress and browser E2E open | 8–14 |
+| DX — Developer experience | P1 | New track (2026-12-18): CI gates and Makefile exist; no pre-commit, browser tests, generated API reference or error catalogue | 6–10 |
+| UX — User experience | P1 | New track (2026-12-18): wizard and copyable CLI/API help exist; one onboarding path, user mode, live status and capture feedback open | 10–16 |
 | M6 — Ask Your Reels | P1 | Planned | 7–12 |
 | M7 — Ecosystem & launch | P1/P2 | Partial distribution infrastructure | 5–10 |
 
@@ -32,6 +34,7 @@ Estimates are planning ranges for one developer, not commitments. Preserve M1–
 - Default HTTP authentication, Host/Origin checks and body limit; generated note markers; search cache invalidation and FTS5 hybrid search.
 - Artifact V2, evidence schema, extraction modes and adapter registry scaffolding; 16-case benchmark seed across eight categories.
 - Provider extras, offline demo, cross-platform CI configuration, release automation and Homebrew dispatch.
+- Developer Studio with Setup Wizard (`reels-sync studio --setup`), Configuration & Environment Manager (validated edits, masked secrets, diff, history, rollback), and a BYOK AI layer (`ai.providers`, per-task routing and fallbacks, ADR-003) with a Studio panel.
 
 Evidence: [commits](https://github.com/AtaCanYmc/reels-wiki/commits/main/), [existing roadmap](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/ROADMAP.md). Do not infer full acceptance from this inventory.
 
@@ -68,7 +71,7 @@ Incremental tasks (each needs approval before it starts; existing `vault/` impor
 
 ## M1 — Release and documentation integrity (P0)
 
-- [ ] RW-101 Review #8 and #14, check actual CI results and release diff; regenerate release PR if stale. Publish only after gates pass. Status: #14 merged (CI and Pages green on `96faf5d`). #8 had no CI runs; release-please now uses `RELEASE_PLEASE_TOKEN` and fails without it. The `release-gate` CI job is the single check to require in a `main` ruleset.
+- [ ] RW-101 Review the release PRs, check actual CI results and release diff; regenerate if stale. Publish only after gates pass. Status: 0.1.6 PRs #17, #18 and #19 open with every check green (2026-12-18); `main` ruleset requires `release-gate`. Remaining: review the release diffs (they now include the Studio, BYOK and config-manager work), merge, then run post-release verification.
 - [ ] RW-102 Build wheel/sdist; install from artifacts and published PyPI in fresh environments; smoke CLI/demo and each provider extra, including missing-extra errors.
 - [ ] RW-103 Verify Ubuntu/macOS/Windows CI, Windows paths/locking, Unicode, ffmpeg discovery; pin third-party actions to reviewed SHAs and restrict workflow permissions.
 - [x] RW-104 Define version ownership for Python, extension and Obsidian (independent versions if necessary); automate consistency checks for release metadata, docs and website. Implemented: independent SemVer per component ([docs/compatibility.md](docs/compatibility.md)), enforced by `tests/test_release_config.py`.
@@ -128,6 +131,8 @@ Depends on M3 evidence contract.
 - [ ] RW-506 Verify zero-credential demo and quickstart on clean systems; guided provider setup, doctor --json/--fix (safe changes only), copyable diagnostics without secrets. Clearly label canned demo vs real AI inference.
 - [ ] RW-507 Accessibility keyboard navigation, contrast, responsive layouts, browser E2E and offline/error states; avoid mandatory Node runtime for CLI users.
 
+RW-501, RW-502, RW-506 and RW-507 are now delivered through the UX track below (UX-1 to UX-5, UX-7); keep these ids for history and close them when the matching UX item is verified.
+
 **Gate:** five first-time testers can complete demo without help; target median <=60 seconds after installation, report installation time separately; no credential required for demo. Capture-to-review workflow works across supported clients.
 
 ## M6 — Ask Your Reels and learning loop (P1)
@@ -155,17 +160,57 @@ Depends on M4 and retrieval integrity in M2.
 
 **Gate:** published package, website and store links verified; 10 external beta users invited, feedback tracked; no known P0 defects; benchmark and demo reproducible. Stars are a lagging indicator, not a release gate.
 
+## Developer and user experience (DX and UX tracks, P1)
+
+Added 2026-12-18. The engine is ahead of the experience around it: most open friction is in setup, feedback and contributor tooling, not in extraction. These tracks run alongside M2 to M6 and reuse their ids where they overlap. Three audiences: **capturers** (save from a phone, read results, no terminal), **power users and agents** (CLI, MCP, HTTP, BYOK), and **contributors** (clone, change, ship).
+
+Audit on main `46da33e`:
+
+- The Studio is plain ES modules (`interfaces/studio/app.js`, `ai.js`, `config.js`) checked only by `node --check` and markup tests. A merge in #41 dropped one `</section>` and blanked Diagnostics and Configuration until #42; no browser test would have caught it.
+- No `.pre-commit-config.yaml` or devcontainer; contributors learn the CI order from `AGENTS.md` and the Makefile. Local `make test` takes about 55 s; CI test jobs take 1.5 to 4 minutes each.
+- Two onboarding paths: `reels-sync init` (terminal) and the Studio Setup Wizard. Both work; they are not presented as one flow.
+- Processing progress is polled; there is no event stream, cancel or capture-to-result feedback in the extension, Telegram bot or Obsidian plugin.
+- Errors already carry a `fix` hint in the Configuration Manager, but CLI, HTTP, MCP and Studio do not share codes or wording.
+
+**North-star measures** (proposed, to be baselined before targets are claimed): time from install to first processed note; share of first-time testers who finish setup without docs; time from clone to a green `make verify`; share of failed jobs whose message names a working fix.
+
+### DX: developer experience
+
+- [ ] DX-1 One-command contributor setup: `make bootstrap` (venv, dev extras, git hooks) plus `.pre-commit-config.yaml` running ruff, `check-docs`, `check-release` and `node --check` on changed files; optional devcontainer. Acceptance: clone to green `make verify` in 10 minutes or less on fresh macOS and Ubuntu, written in `CONTRIBUTING.md`.
+- [ ] DX-2 Fast inner loop: mark slow and subprocess tests, keep `make test-fast` under 20 s, add optional `pytest-xdist`; in CI, run lint and type checks as a fail-fast job before the OS matrix.
+- [ ] DX-3 Studio safety net: headless browser smoke tests (dev extra only, never a CLI runtime dependency) that open every panel, the Setup Wizard happy path and the mock sandbox; run on Ubuntu in CI. Acceptance: reintroducing the #41 markup bug fails CI.
+- [ ] DX-4 Generated references: OpenAPI for `/v1` (and documented v0) from route definitions, checked against the Bruno collection; MCP tool reference generated from tool definitions; `py.typed` and an SDK reference. Doc drift fails `make check-docs`.
+- [ ] DX-5 Provider kit: `reels-sync ai test <task>` dry run against recorded fixtures, a contract-test template for new adapters and documented fake providers, so adding a BYOK provider needs no live key. Feeds RW-305.
+- [ ] DX-6 Error catalogue: stable error codes with one `fix` hint each, returned the same way by CLI (`--json`), HTTP, MCP and Studio; `docs/troubleshooting.md` indexed by code. Shared with UX-5.
+- [ ] DX-7 Zero open code-scanning alerts as a release gate. Status: alerts 12 to 20 (ReDoS) fixed in #44; alert 11 (`py/path-injection`, home-directory folder probe in `validate_env_text`) still open because CodeQL does not recognise the guard. Resolve with a recognised sanitiser or a documented dismissal.
+
+### UX: user experience
+
+- [ ] UX-1 One onboarding path: `reels-sync init` and the Setup Wizard share `setup_service` and write identical configs; `init` offers to open the wizard; setup ends on a processed item (real or sandbox), never an empty screen. Acceptance: sandbox demo median 60 s or less; first real note with a cloud key median 5 minutes or less. Closes RW-506.
+- [ ] UX-2 User mode for the Studio: default navigation Inbox, Review, Library, Search; queue internals, raw artifacts and diagnostics behind a Developer toggle. Same API, no second app. Closes the open part of RW-501.
+- [ ] UX-3 Live progress: server-sent events with polling fallback, per-stage progress, cancel, and retry from the failed stage. Closes the open part of RW-502.
+- [ ] UX-4 Capture feedback: the extension, Telegram bot and Obsidian plugin show queued, processing, done or failed (with reason) and link to the item in the Studio. Failed captures name the fix (cookies, private post, rate limit).
+- [ ] UX-5 Plain-language failures and empty states: every failure maps to a DX-6 code and one action; no stack traces in the Studio; the same wording in every client.
+- [ ] UX-6 Cost and privacy before you run: estimated cost and which data leaves the device for the selected BYOK route, shown before processing; actual cost per run in history; a visible "local only" state. Feeds RW-705.
+- [ ] UX-7 Accessible and mobile-friendly review: keyboard-only flows, contrast, screen-reader labels and a phone layout for Review and Search. Closes RW-507.
+- [ ] UX-8 Rediscovery: filter chips, "why this result" evidence snippet with its timestamp, and open-at-time links to the source. Built on M6 retrieval.
+- [ ] UX-9 Painless upgrades: deprecated config keys reported with a one-click or `doctor --fix` rewrite, migration preview, and release highlights in the Studio after an upgrade.
+
+**Gate:** five first-time testers finish setup and review one note without help; reintroducing a known Studio regression fails CI; a new contributor reaches a green `make verify` within the DX-1 budget; zero open code-scanning alerts at release.
+
 ## Architecture guardrails
 
 Keep a modular monolith. SQLite is the durable job/index store; Markdown remains user-owned and portable. The core never depends on Obsidian or any other integration; integrations consume the core through versioned interfaces. Application services coordinate interfaces; adapters isolate providers; knowledge contracts isolate extraction from synthesis. No Kafka, Kubernetes, mandatory cloud, media archive, anti-bot bypass or speculative microservices. Avoid breaking frozen v1 contracts without migration and deprecation policy. No paywall on security, privacy or data export.
 
 ## Execution order and definition of done
 
-1. M1: ship 0.1.6 behind the release gate (RW-101 to RW-106).
-2. AR-1, AR-2, then M2 durability (RW-201 to RW-204).
-3. AR-3, M3 evidence and the M2 security boundary (RW-301 to RW-306, RW-206 to RW-208).
-4. Knowledge Library MVP (AR-4 to AR-7, absorbing RW-401 and part of RW-404).
-5. Cross-component clean-install and end-to-end tests, threat model, then a go or no-go for an external beta.
+1. M1: ship 0.1.6 behind the release gate (RW-101 to RW-106), with DX-7 cleared.
+2. Cheap DX that protects everything after it: DX-1, DX-2 and DX-3.
+3. AR-1, AR-2, then M2 durability (RW-201 to RW-204).
+4. AR-3, M3 evidence and the M2 security boundary (RW-301 to RW-306, RW-206 to RW-208).
+5. Knowledge Library MVP (AR-4 to AR-7, absorbing RW-401 and part of RW-404).
+6. Beta-facing UX: UX-1 to UX-5 with DX-6, then UX-6 and UX-7.
+7. Cross-component clean-install and end-to-end tests, threat model, then a go or no-go for an external beta.
 
 Do not start graph UI or new platforms before evidence integrity.
 
@@ -177,4 +222,4 @@ Every PR: scoped change, tests (including negative paths), compatibility/migrati
 - [Queue](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/storage/sqlite_queue.py), [runner](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/runner.py), [extractor](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/pipeline/extractor.py), [evidence](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/knowledge/evidence.py)
 - [HTTP](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/src/reels_wiki/interfaces/http_server.py), [benchmark](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/benchmarks/run_benchmark.py), [website source](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/site/index.html), [CI](https://github.com/AtaCanYmc/reels-wiki/blob/e242851e/.github/workflows/ci.yml)
 
-The 2026-12-17 revalidation checked PyPI (0.1.2 to 0.1.5 published), CI runs, open PRs and a local test run. No exploit reproduction, live provider benchmarks or store verification were performed. Pending tasks include verification of existing implementations, not claims that all listed capabilities are absent.
+The 2026-12-18 review added the DX and UX tracks from the merged PRs #37 to #44, release PR checks, the `main` ruleset and open code-scanning alerts. The 2026-12-17 revalidation checked PyPI (0.1.2 to 0.1.5 published), CI runs, open PRs and a local test run. No exploit reproduction, live provider benchmarks or store verification were performed. Pending tasks include verification of existing implementations, not claims that all listed capabilities are absent.
