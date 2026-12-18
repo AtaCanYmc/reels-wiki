@@ -2,6 +2,102 @@
 
 For frozen v1 schemas (`config.yaml`, `sources/reels/<shortcode>.json`, `inbox/reels-queue.jsonl`, `reels_wiki.__all__`), deprecation notices, and upgrade/rollback procedures, see [Migration & Backward-Compatibility Policy](docs/migration.md).
 
+## [0.1.6](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.5...v0.1.6) (2026-12-18)
+
+
+### Features
+
+* add dashboard endpoint and HTML for local server interface ([eb29a92](https://github.com/AtaCanYmc/reels-wiki/commit/eb29a92509c48001dd4b02026054f6d674ca203d))
+* add local dashboard, homebrew-tap dispatch, dependabot auto-merge, and doc fixes ([9b6868b](https://github.com/AtaCanYmc/reels-wiki/commit/9b6868bbc74b86a6af73c697d665b5bab476a45c))
+* **ai:** provider-independent BYOK layer with per-task routing, adapters and provider manager API ([22a8da4](https://github.com/AtaCanYmc/reels-wiki/commit/22a8da46928b8f86326c9f4e50360f895a1dfa6b))
+* **api:** versioned read API and read-only MCP by default (AR-7) ([89590f8](https://github.com/AtaCanYmc/reels-wiki/commit/89590f87bd4d6d5463950b7572c62bdc6d7fc574))
+* **artifacts:** Artifact V3 read-upgrade with deterministic evidence ids (AR-3) ([94bc494](https://github.com/AtaCanYmc/reels-wiki/commit/94bc4944842df8507b66c6b93df8948469d2054a))
+* **benchmarks:** add offline 8-category AI benchmark corpus scaffold and evaluator ([4bc6c06](https://github.com/AtaCanYmc/reels-wiki/commit/4bc6c06a57bdeed06497255b53be82cc648ef512))
+* evidence-id extraction, library search and retrieval gate (KN-1, LB-3, KN-2, LB-4) ([6667b49](https://github.com/AtaCanYmc/reels-wiki/commit/6667b49a8402385d45f1dd2aff9cff106b8beb5b))
+* exporter interface, /v1 read API, read-only MCP and vault-optional processing (AR-6, AR-7, step 12) ([d43c054](https://github.com/AtaCanYmc/reels-wiki/commit/d43c0541890b574b84f35ac79efde37dfcc377e4))
+* **extraction:** add Artifact Schema V2, EvidenceSegment contract, multimodal modes, and extractor/provider registries ([6209ea4](https://github.com/AtaCanYmc/reels-wiki/commit/6209ea499e10f88765ff6adfbbe11380cb38e614))
+* **extraction:** per-frame vision evidence with decoder timestamps (EV-3) ([dae6055](https://github.com/AtaCanYmc/reels-wiki/commit/dae6055a849b1a0d858fb955c426d55b46746adb))
+* **knowledge:** evidence-id extraction contract with validation and review rules (KN-1) ([8becb78](https://github.com/AtaCanYmc/reels-wiki/commit/8becb78aa785be2fe33f3a82db482571ffa6c454))
+* **knowledge:** number, time and URL support guards (KN-2) ([079de90](https://github.com/AtaCanYmc/reels-wiki/commit/079de9057f623fb8230980735a4abfe847edb8c7))
+* library_path, egress guard and timed evidence (AR-1, SE-1, EV-1) ([#21](https://github.com/AtaCanYmc/reels-wiki/issues/21)) ([788d5ee](https://github.com/AtaCanYmc/reels-wiki/commit/788d5ee712a5a770e9b21c7ea8bafdc09743936f))
+* **library:** FTS5 lexical search over items and evidence (LB-3) ([2e67c4b](https://github.com/AtaCanYmc/reels-wiki/commit/2e67c4bfe06e7508ab4018e1d9e9ec7cc4a0e16f))
+* **library:** local library database, vault backfill and consistency check (LB-1, LB-2, Q-4) ([f6459ee](https://github.com/AtaCanYmc/reels-wiki/commit/f6459eecbc13666d22267ea5b235de9c4ce2d8ee))
+* process without a vault into the library; init defaults to library-only (migration step 12) ([9e6438d](https://github.com/AtaCanYmc/reels-wiki/commit/9e6438dd2047e28553e3c288c918e2a413465f97))
+* provider-independent BYOK AI layer (adapters, per-task routing, Studio + wizard) ([f6c2c90](https://github.com/AtaCanYmc/reels-wiki/commit/f6c2c90bd4fa0b50ffbeae8baa9f96f30359e141))
+* **queue:** fenced leases, heartbeats and retry scheduling (Q-1 to Q-3, AR-2) ([7790b00](https://github.com/AtaCanYmc/reels-wiki/commit/7790b0081e8c84e76865a5ce463f215aea60aaf1))
+* **queue:** fenced leases, heartbeats and retry scheduling behind queue.fencing ([1a163a7](https://github.com/AtaCanYmc/reels-wiki/commit/1a163a79216dd911c3508566da68300db5af54df))
+* **search:** offline retrieval gate and lexical search fixes it found (LB-4) ([160092d](https://github.com/AtaCanYmc/reels-wiki/commit/160092db5d01a88c3d7309ae4fc85b788735b15d))
+* **storage:** add SQLite Queue Engine V2 with WAL, worker leases, and lossless JSONL migration ([d64029c](https://github.com/AtaCanYmc/reels-wiki/commit/d64029cdf1b61db7861c2491b6d373b8649677d4))
+* **studio:** AI providers panel, Setup Wizard "Other provider" choice and BYOK docs ([d9d4870](https://github.com/AtaCanYmc/reels-wiki/commit/d9d487007c0d1d3a97368d32fde7212283653bc1))
+* **studio:** capture, background tasks and epoch-checked requeue (S4) ([a152b42](https://github.com/AtaCanYmc/reels-wiki/commit/a152b4295264b4b476c5d788e6c7ec46d5de0907))
+* **studio:** capture, background tasks and safe requeue (S4) ([dd9f854](https://github.com/AtaCanYmc/reels-wiki/commit/dd9f854fd1fcc57974aad3d5f826ff379bb44212))
+* **studio:** clearer pages, actionable errors and copyable CLI/API help ([d9d4d1c](https://github.com/AtaCanYmc/reels-wiki/commit/d9d4d1cadad31f6edbda234f7a3dc1c36d21d042))
+* **studio:** clearer pages, actionable errors and copyable CLI/API help ([5e39cdf](https://github.com/AtaCanYmc/reels-wiki/commit/5e39cdffc185a97226eb7a12aff24c0ab8e5e9ac))
+* **studio:** Configuration & Environment Manager ([5655009](https://github.com/AtaCanYmc/reels-wiki/commit/56550091d47349b85b1e35a866d19b0f1bb3e77c))
+* **studio:** configuration manager backend and /v1/config routes ([d91016b](https://github.com/AtaCanYmc/reels-wiki/commit/d91016ba4688f36945a21fdb4c9937df0c76ad84))
+* **studio:** Configuration page with visual and raw editors, keys, environment and history ([c27276b](https://github.com/AtaCanYmc/reels-wiki/commit/c27276bceddd13709efc93f3925278310ff0a8a2))
+* **studio:** Developer Studio shell with read-only system diagnostics (S0) ([a78de8b](https://github.com/AtaCanYmc/reels-wiki/commit/a78de8b522daf9558ce064f4508924743b55d75f))
+* **studio:** Developer Studio shell with read-only system diagnostics (S0) ([dcc4e86](https://github.com/AtaCanYmc/reels-wiki/commit/dcc4e86ffd309d5d9f4e9056c2fa5d4002253640))
+* **studio:** Evidence Inspector with run detail and evidence tracing (S2) ([e03625a](https://github.com/AtaCanYmc/reels-wiki/commit/e03625a252aa34d9c34898e5317e80f58d1361c0))
+* **studio:** Evidence Inspector with run detail and evidence tracing (S2) ([a5d9066](https://github.com/AtaCanYmc/reels-wiki/commit/a5d90660376d2d5b031e0025f4b367b3648292fb))
+* **studio:** first-run setup wizard ([347ae96](https://github.com/AtaCanYmc/reels-wiki/commit/347ae962f1094d7466c5e1f67b5d07d3d9e881df))
+* **studio:** first-run setup wizard ([23cfaf1](https://github.com/AtaCanYmc/reels-wiki/commit/23cfaf1ede38701f0b27efb13cf41a6ec4687279))
+* **studio:** Knowledge Review with history and stale-write protection (S5) ([2acda80](https://github.com/AtaCanYmc/reels-wiki/commit/2acda80f195146d60093c9c76638b038849a3a93))
+* **studio:** Knowledge Review with history and stale-write protection (S5) ([8eb06f4](https://github.com/AtaCanYmc/reels-wiki/commit/8eb06f4c3511cd3ef76ea057b676b9f76afeaecf))
+* **studio:** mock mode and sandbox (S3) ([818e621](https://github.com/AtaCanYmc/reels-wiki/commit/818e6214fd9171fcea5f3d24867c7eadd40a2172))
+* **studio:** mock mode with fixture extraction, mock provider, offline guard and sandbox (S3) ([e6da633](https://github.com/AtaCanYmc/reels-wiki/commit/e6da63339d9c97cac2d9525e4c282a5ed070778b))
+* **studio:** read-only Queue Inspector with lease state and job events (S1) ([21f1453](https://github.com/AtaCanYmc/reels-wiki/commit/21f14534391494170ccc6240cbb06dfe87a2372d))
+* **studio:** read-only Queue Inspector with lease state and job events (S1) ([0853edb](https://github.com/AtaCanYmc/reels-wiki/commit/0853edbb50a15464e304c02d673674f887445d25))
+* **studio:** run metrics, stage timings and configurable cost (S8) ([2c5ea71](https://github.com/AtaCanYmc/reels-wiki/commit/2c5ea7199c5e2c5a00d6989078f7e479432d5219))
+* **studio:** run metrics, stage timings and configurable cost (S8) ([a930b66](https://github.com/AtaCanYmc/reels-wiki/commit/a930b667490c894e83c58a31d791b9dec432fe0d))
+* **studio:** sandbox fault and lease injection (S7) ([aeb2c1f](https://github.com/AtaCanYmc/reels-wiki/commit/aeb2c1f012025669f94a5735906b1743658e2c4b))
+* **studio:** sandbox fault and lease injection (S7) ([e5cf11d](https://github.com/AtaCanYmc/reels-wiki/commit/e5cf11d667cfcd1810ab988a873212803017ca2a))
+* **studio:** Search Workbench with query explain and in-app retrieval gate (S6) ([3c1a963](https://github.com/AtaCanYmc/reels-wiki/commit/3c1a96370292dc0dbffb72e3137f43abba880b4a))
+* **studio:** Search Workbench with query explain and in-app retrieval gate (S6) ([fbbe60b](https://github.com/AtaCanYmc/reels-wiki/commit/fbbe60baf4fcb84c2e44f86c8c3b2f04232bf389))
+* timed frame evidence, Artifact V3 and the library database (EV-3, AR-3, LB-1, LB-2, Q-4) ([ba15e9c](https://github.com/AtaCanYmc/reels-wiki/commit/ba15e9c1ab930f4266749e8ff6fca7544b3b9680))
+
+
+### Bug Fixes
+
+* **ci:** skip POSIX 0o600 chmod assertion on Windows in test_cli_init_creates_config_and_env ([08dfe56](https://github.com/AtaCanYmc/reels-wiki/commit/08dfe56223c97232dfc3623418c63e8eb36d9236))
+* **http:** validate and sanitize CORS Origin header ([0091f57](https://github.com/AtaCanYmc/reels-wiki/commit/0091f57fcb5e5c2078e6a83a8161beefdb60c9a6))
+* **security:** guard Studio folder probe before building a path ([2a60a22](https://github.com/AtaCanYmc/reels-wiki/commit/2a60a22ee6681248d2e0f8cfabbe629b70b9b2d6))
+* **security:** guard Studio folder probe before building a path (CodeQL alert 11) ([528b799](https://github.com/AtaCanYmc/reels-wiki/commit/528b799a71050186d8a46488e3e3073854da452a))
+* **security:** resolve CodeQL ReDoS and path-injection alerts ([46da33e](https://github.com/AtaCanYmc/reels-wiki/commit/46da33eaf1282091dae023fdefab76e55b58af23))
+* **security:** resolve CodeQL ReDoS and path-injection alerts ([d51d286](https://github.com/AtaCanYmc/reels-wiki/commit/d51d28656a83237df300248d0aac9878c58103ac))
+* **studio:** close the AI providers panel so Diagnostics and Configuration render ([11004ed](https://github.com/AtaCanYmc/reels-wiki/commit/11004ed564f94562700ba6b2f35e052b6eb894f6))
+* **studio:** dispatch panels through a Map so address-bar names can't reach prototype methods ([4315e44](https://github.com/AtaCanYmc/reels-wiki/commit/4315e447a9021faca32d534dcbbbf7b71161d7c2))
+* **studio:** restore missing &lt;/section&gt; so Diagnostics and Configuration render ([25d5a72](https://github.com/AtaCanYmc/reels-wiki/commit/25d5a721bb070efe8b1ae1db1b45c6140407eede))
+* update references from reels-secretary to reels-wiki and enhance documentation ([22573cf](https://github.com/AtaCanYmc/reels-wiki/commit/22573cf1af4ffa52ed9d2924aee44a6e8114cc80))
+
+
+### Performance Improvements
+
+* **library:** batch backfill commits and check the schema once per store ([fda4250](https://github.com/AtaCanYmc/reels-wiki/commit/fda42507ea1070900385f345aa939d2a245e7b1c))
+
+
+### Code Refactoring
+
+* **export:** write notes through a NoteExporter interface (AR-6) ([46b02b3](https://github.com/AtaCanYmc/reels-wiki/commit/46b02b32c597742939e8d76318e4aaab8febf457))
+
+
+### Documentation
+
+* add AGENTS.md for project overview and command instructions ([47d3547](https://github.com/AtaCanYmc/reels-wiki/commit/47d35478340db38a4a0816e56ec76b6fa4b0037b))
+* add Chrome Web Store link to docs and website ([d7a73f6](https://github.com/AtaCanYmc/reels-wiki/commit/d7a73f6ad326c669387a55dfbbb7daabb6b8db6d))
+* add CLAUDE.md and refresh AGENTS.md queue notes ([c412afc](https://github.com/AtaCanYmc/reels-wiki/commit/c412afc28b463b9c82b44a6f4adf321a5bcfdd1a))
+* add CLAUDE.md and refresh AGENTS.md queue notes ([3064669](https://github.com/AtaCanYmc/reels-wiki/commit/306466970de01cc666c2cdde79521b02db1725e5))
+* cover library search, knowledge contract, /v1 API, read-only MCP and the Developer Studio ([72dbe37](https://github.com/AtaCanYmc/reels-wiki/commit/72dbe3771fb5aa93e4302e711d8bc8a662895c42))
+* document four-layer architecture, library_path, opt-in fencing, timed evidence, Artifact V3 and library commands ([684f3fe](https://github.com/AtaCanYmc/reels-wiki/commit/684f3fedf03950aedb6ac255d070ac1faff3f0ec))
+* four-layer architecture, library_path, opt-in fencing, timed evidence, Artifact V3 and library commands ([09f4c4e](https://github.com/AtaCanYmc/reels-wiki/commit/09f4c4efd68e257a295e446fcdfd9f9735588a0a))
+* library search, knowledge contract, /v1 API, read-only MCP and the Developer Studio ([53c00c8](https://github.com/AtaCanYmc/reels-wiki/commit/53c00c83a07c1267cec961caf5542dafbc02b8db))
+* **readme:** redesign 60-second quickstart and mark Sprint 1 backlog complete ([e242851](https://github.com/AtaCanYmc/reels-wiki/commit/e242851e5df652ecf0755387fba07b7357ec3aec))
+* **roadmap:** update product direction, milestone overview, and implementation status ([07606bc](https://github.com/AtaCanYmc/reels-wiki/commit/07606bca77beb7369d7d14cc17647673930fdcca))
+* **site:** redesign GitHub Pages as a premium, honest product page ([865df57](https://github.com/AtaCanYmc/reels-wiki/commit/865df574aae906de9ac08b8b5d0f515e450c38bd))
+* **site:** redesign GitHub Pages as a premium, honest product page ([dc465ee](https://github.com/AtaCanYmc/reels-wiki/commit/dc465eee6d2ac42dbc776ae2c6fa8f75719d0245))
+* vault-less example now covers process and reprocess ([1ae1b2c](https://github.com/AtaCanYmc/reels-wiki/commit/1ae1b2cbf4d395e4ec6a1bd195e47ec739458b3f))
+* withdraw unverified claims, drop JSONL-primary wording, reposition Obsidian as optional ([cf074fe](https://github.com/AtaCanYmc/reels-wiki/commit/cf074fe5e308c1e4e7406dc9df7120f56c4fc22d))
+
 ## [0.1.5](https://github.com/AtaCanYmc/reels-wiki/compare/v0.1.4...v0.1.5) (2026-11-26)
 
 
