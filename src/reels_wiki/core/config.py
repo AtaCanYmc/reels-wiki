@@ -264,11 +264,15 @@ def config_target_path(explicit: Path | str | None = None) -> Path:
 
 
 # ``reels-sync init`` writes these stand-ins for keys the user skipped; they are not credentials.
-_PLACEHOLDER_SECRET_RE = re.compile(r"your_[a-z0-9_]*(?:key|token)")
+# The suffix is checked with ``endswith`` so the pattern has no ambiguous repetition (no ReDoS).
+_PLACEHOLDER_SECRET_RE = re.compile(r"your_[a-z0-9_]*")
 
 
 def is_placeholder_secret(value: str | None) -> bool:
-    return bool(value) and bool(_PLACEHOLDER_SECRET_RE.fullmatch(str(value).strip().lower()))
+    if not value:
+        return False
+    text = str(value).strip().lower()
+    return bool(_PLACEHOLDER_SECRET_RE.fullmatch(text)) and text.endswith(("key", "token"))
 
 
 def _has_dotted_key(data: dict, dotted: str) -> bool:
