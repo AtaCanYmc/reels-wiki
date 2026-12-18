@@ -527,8 +527,10 @@ def validate_env_text(text: str) -> dict[str, Any]:
             elif key not in ("REELS_WIKI_HTTP_TOKEN",) and not _SECRET_VALUE_RE.fullmatch(unq):
                 warnings.append(_err(key, "does not look like a key (spaces or unusual characters)", line=i, severity="warning"))
         elif key in ("REELS_WIKI_VAULT", "REELS_WIKI_LIBRARY", "REELS_WIKI_CONFIG") and unq:
-            p = Path(unq).expanduser()
-            if not p.is_absolute():
+            # Plain strings until the home-directory check below: no filesystem call sees a path from the request
+            # before it is normalised and confirmed to sit inside the home directory.
+            raw = os.path.expanduser(unq)
+            if not os.path.isabs(raw):
                 warnings.append(_err(key, "relative path: resolved against the folder the command runs in", line=i, severity="warning",
                                      fix="use an absolute path"))
             elif key == "REELS_WIKI_CONFIG":
@@ -537,9 +539,9 @@ def validate_env_text(text: str) -> dict[str, Any]:
             else:
                 # Probe only folders inside the home directory: the Studio must not answer "does this path exist?"
                 # for the whole filesystem. Folders elsewhere are still checked when the config loads.
-                folder = os.path.normpath(p)
-                home = os.path.normpath(Path.home())
-                if (folder == home or folder.startswith(home + os.sep)) and not os.path.isdir(folder):
+                folder = os.path.normpath(raw)
+                inside_home = os.path.join(os.path.normpath(os.path.expanduser("~")), "")
+                if folder.startswith(inside_home) and not os.path.isdir(folder):
                     warnings.append(_err(key, f"folder does not exist: {folder}", line=i, severity="warning"))
         if key == "REELS_WIKI_HTTP_TOKEN":
             warnings.append(_err(key, "read only when the server starts", line=i, severity="warning",
