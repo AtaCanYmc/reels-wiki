@@ -237,6 +237,26 @@ def test_env_validation(paths: SetupPaths) -> None:
     assert "placeholder" in msgs and "line 1" in msgs
 
 
+def test_env_validation_probes_folders_only_under_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    outside = tmp_path / "elsewhere" / "missing"
+    res = cm.validate_env_text(f"REELS_WIKI_VAULT={home / 'missing'}\nREELS_WIKI_LIBRARY={outside}\n")
+    missing = [w["path"] for w in res["warnings"] if w["message"].startswith("folder does not exist")]
+    assert missing == ["REELS_WIKI_VAULT"]
+
+
+@pytest.mark.parametrize("text", ["A=" + " " * 50_000 + "\n!", "a: x" + " " * 50_000 + "\n!", "a:" + " " * 50_000 + "\n!"])
+def test_line_patterns_stay_linear_on_long_whitespace(text: str) -> None:
+    import time
+
+    start = time.perf_counter()
+    cm._ENV_LINE_RE.match(text)
+    cm._YAML_KEY_LINE_RE.match(text)
+    assert time.perf_counter() - start < 1.0
+
+
 def test_env_edit_that_breaks_config_is_refused(paths: SetupPaths) -> None:
     env = cm.read_file(paths, "env")
     res = cm.preview(paths, {"file": "env", "text": env["text"].replace("REELS_WIKI_LIBRARY=", "#")})

@@ -61,7 +61,8 @@ MAX_FILE_BYTES = 256 * 1024
 _VERSION_ID_RE = re.compile(
     r"(?:\d{8}T\d{6}\d{6}Z-(?:config|env)-[0-9a-f]{8}|legacy:(?:config\.yaml|\.env)\.bak-\d{8}T\d{6}Z(?:-\d{1,4})?)")
 _ENV_KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-_ENV_LINE_RE = re.compile(r"^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$")
+# The value group starts on a non-space so ``\s*`` and ``.*`` never compete for the same spaces (no ReDoS).
+_ENV_LINE_RE = re.compile(r"^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)((?:\S.*)?)$")
 _SECRET_VALUE_RE = re.compile(r"[A-Za-z0-9_\-.:/+=]{8,1024}")
 # Variables the Studio always lists, set or not.
 KNOWN_ENV: dict[str, str] = {
@@ -171,8 +172,9 @@ def _yaml_scalar_text(value: Any) -> str:
     return dumped[len("{k: "):-1]
 
 
+# ``rest`` starts and ends on a non-space, so it never competes with the spaces around it for a match (no ReDoS).
 _YAML_KEY_LINE_RE = re.compile(
-    r"""^(?P<indent>[ ]*)(?P<dash>-[ ]+)?(?P<key>[A-Za-z0-9_.\-]+|"[^"\n]*"|'[^'\n]*')[ ]*:(?:[ ]+(?P<rest>.*?))?[ ]*$""")
+    r"""^(?P<indent>[ ]*)(?P<dash>-[ ]+)?(?P<key>[A-Za-z0-9_.\-]+|"[^"\n]*"|'[^'\n]*')[ ]*:(?:[ ]+(?P<rest>[^ \n](?:.*[^ \n])?))?[ ]*$""")
 
 
 def _split_comment(rest: str) -> tuple[str, str]:
@@ -532,8 +534,13 @@ def validate_env_text(text: str) -> dict[str, Any]:
             elif key == "REELS_WIKI_CONFIG":
                 warnings.append(_err(key, "REELS_WIKI_CONFIG is read before .env files are loaded, so it has no effect here",
                                      line=i, severity="warning", fix="set it in the shell or service environment instead"))
-            elif not p.is_dir():
-                warnings.append(_err(key, f"folder does not exist: {p}", line=i, severity="warning"))
+            else:
+                # Probe only folders inside the home directory: the Studio must not answer "does this path exist?"
+                # for the whole filesystem. Folders elsewhere are still checked when the config loads.
+                folder = os.path.normpath(p)
+                home = os.path.normpath(Path.home())
+                if (folder == home or folder.startswith(home + os.sep)) and not os.path.isdir(folder):
+                    warnings.append(_err(key, f"folder does not exist: {folder}", line=i, severity="warning"))
         if key == "REELS_WIKI_HTTP_TOKEN":
             warnings.append(_err(key, "read only when the server starts", line=i, severity="warning",
                                  fix="restart reels-sync studio or serve after changing it"))
