@@ -240,7 +240,8 @@ def test_env_validation(paths: SetupPaths) -> None:
 def test_env_validation_probes_folders_only_under_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     outside = tmp_path / "elsewhere" / "missing"
     res = cm.validate_env_text(f"REELS_WIKI_VAULT={home / 'missing'}\nREELS_WIKI_LIBRARY={outside}\n")
     missing = [w["path"] for w in res["warnings"] if w["message"].startswith("folder does not exist")]
